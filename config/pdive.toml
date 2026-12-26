@@ -1,0 +1,8 @@
+[gemini]
+model = "gemini-3.5-flash-lite"
+live_model = "gemini-4-live"
+timeout_seconds = 35
+
+[logging]
+max_bytes = 1048576
+backups = 3
