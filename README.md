@@ -4,6 +4,10 @@
 
 **Say or type what you want, and P-Dive does it on your Windows PC.** It looks at the screen, moves its own cursor, clicks, types and checks the result. It listens, works and writes. It does not talk back.
 
+### [Download P-Dive-Setup.exe](https://github.com/Amarkumar2004/P-Dive/releases/latest/download/P-Dive-Setup.exe)
+
+Windows 10 or 11, 64-bit. Install it, paste your own API key, and start.
+
 You bring your own API key. There is no P-Dive account and no P-Dive server.
 
 > Early version. It can make mistakes. Watch it while it works, and keep private things closed.
@@ -37,12 +41,13 @@ Any language works: "YouTube par gaana chalao", "Abre el Bloc de notas". Hindi, 
 
 ## Install
 
-1. Download `P-Dive-Setup.exe` from **Releases** and open it. Windows 10 or 11, 64-bit, 300 MB, no administrator rights.
+1. Download [P-Dive-Setup.exe](https://github.com/Amarkumar2004/P-Dive/releases/latest/download/P-Dive-Setup.exe) and open it. All versions are under [Releases](https://github.com/Amarkumar2004/P-Dive/releases). Windows 10 or 11, 64-bit, 300 MB, no administrator rights.
 2. The file is not signed, so Windows SmartScreen warns about an unknown publisher. Compare the file with the published `.sha256` before you continue:
    ```powershell
    Get-FileHash .\P-Dive-Setup.exe -Algorithm SHA256
    ```
-3. Open P-Dive and paste your API key.
+3. Open P-Dive, press **Paste API key**, paste your key and press **Save**. It is kept encrypted on your PC only.
+4. Speak or type what you want done.
 
 ## API keys
 
