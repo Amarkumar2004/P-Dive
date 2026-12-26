@@ -6,6 +6,21 @@ You bring your own API key. There is no P-Dive account and no P-Dive server.
 
 > Early version. It can make mistakes. Watch it while it works, and keep private things closed.
 
+![P-Dive: start page, a question before a risky step, and the settings](docs/images/p-dive.png)
+
+## Contents
+
+- [What you can say](#what-you-can-say)
+- [Install](#install)
+- [API keys](#api-keys)
+- [Use](#use)
+- [How it works](#how-it-works)
+- [What is in this repository](#what-is-in-this-repository)
+- [Build it yourself](#build-it-yourself)
+- [Limits](#limits)
+- [Privacy and security](#privacy-and-security)
+- [Licence](#licence)
+
 ## What you can say
 
 | | |
@@ -53,13 +68,92 @@ Paste a key and press **Save**. P-Dive recognizes most keys by their form, asks 
 
 P-Dive asks before risky steps such as sending, deleting, paying, installing and signing in. Say "yes" or press the button. It does not type into password fields or terminals.
 
-## Limits
+## How it works
 
-- Windows only. Programs that run as administrator cannot be controlled.
-- Banking, password and private windows are recognized by their title only, so one can be missed.
-- Not measured against other agents.
+### From your words to a finished task
 
-[How it works, and what was tested](docs/assistant.md)
+```mermaid
+flowchart TD
+    A([You speak or type]) --> B{Can this PC do it<br/>without the AI?}
+    B -- "yes: open an app, new tab, scroll" --> F
+    B -- no --> C[Look at the window:<br/>buttons, fields, picture]
+    C --> D[The AI service of your key<br/>proposes the next steps]
+    D --> E{Valid reply?}
+    E -- no --> D
+    E -- yes --> F{Risky step?<br/>send, delete, pay, sign in}
+    F -- no --> G[Check the window again,<br/>then click or type]
+    F -- yes --> H{You say yes?}
+    H -- no --> Z([Not done])
+    H -- yes --> G
+    G --> I{Finished?}
+    I -- no --> C
+    I -- yes --> J([Shows the result])
+    X([Esc twice or Ctrl+Alt+X]) -. stops at any point .-> Z
+```
+
+What counts as risky is decided by code on your PC, not by the AI.
+
+### Where your key goes
+
+```mermaid
+flowchart LR
+    A[You paste a key] --> B{Whose key is it?<br/>checked by its form, on this PC}
+    B -- known --> D[Ask only that service<br/>whether it works]
+    B -- not clear --> C[You choose the service] --> D
+    D -- works --> E[(Encrypted by Windows<br/>storage/key.dpapi)]
+    D -- refused --> A
+    E --> F[Used only for requests<br/>to that service]
+```
+
+### Talking to it
+
+```mermaid
+flowchart LR
+    M[Microphone] --> K{Which key?}
+    K -- Gemini --> L[One open session:<br/>hears you and sees the screen]
+    K -- "OpenAI, Groq, Mistral" --> S[Sentences are cut out on this PC,<br/>then turned into text]
+    K -- others --> T[No voice: type instead]
+    L --> O{Meant for P-Dive?}
+    S --> O
+    O -- yes --> P([Task starts])
+    O -- no --> Q([Ignored])
+```
+
+More detail, and what was tested: [docs/assistant.md](docs/assistant.md)
+
+## What is in this repository
+
+```text
+P-Dive/
+|- core/        settings, messages, the key store, the list of AI services
+|- desktop/     the window, the small bar, and what connects them to the work
+|- engines/     everything that sees, hears, plans, checks and acts
+|- providers/   the connections to the AI services
+|- config/      model names and time limits
+|- tools/       the installer, the launcher and small checks
+|- tests/       automatic tests. They contact no service
+|- docs/        how it works in detail
+|- storage/     empty here. On your PC: your encrypted key, saved tasks, logs
+`- .github/     runs the tests and builds the setup file on GitHub
+```
+
+| To change ... | Look at |
+| --- | --- |
+| The windows and buttons | `desktop/app.py`, `desktop/pill.py`, `desktop/ui.py` |
+| How a task runs from start to end | `desktop/controller.py`, `engines/orchestrator/pilot.py` |
+| What the AI is told and what it may answer | `engines/planner/brain.py` |
+| Orders that need no AI | `engines/planner/direct.py` |
+| Yes, no and stop words of a language | `engines/planner/language.py` |
+| Which steps must ask first | `engines/security/risk.py` |
+| Mouse, keyboard and reading windows | `engines/input/Control.cs` |
+| Listening all the time | `engines/voice/live.py` (Gemini), `engines/voice/turns.py` (others) |
+| Copying, moving, zipping and undo | `engines/files/user.py` |
+| Saved tasks and reminders | `engines/memory/__init__.py` |
+| Supported AI services | `core/services.py`, `providers/cloud.py`, `providers/gemini/` |
+| How the key is stored | `core/keystore.py` |
+| The setup file | `tools/build_setup.py`, `tools/Setup.cs` |
+
+Written in Python 3.11, with small Windows helpers in C#.
 
 ## Build it yourself
 
@@ -79,6 +173,18 @@ Tests and the setup file:
 ```
 
 The second command writes `dist\P-Dive-Setup.exe` and its checksum. On GitHub, pushing a tag such as `v1.0.0` builds both and puts them into a draft release, which you check and publish.
+
+## Limits
+
+- Windows only. Programs that run as administrator cannot be controlled.
+- Banking, password and private windows are recognized by their title only, so one can be missed.
+- Not measured against other agents.
+
+## Privacy and security
+
+- [PRIVACY.md](PRIVACY.md): what is sent, to whom, and what stays on your PC
+- [SECURITY.md](SECURITY.md): how to report a weakness
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to help. **Never commit a key**
 
 ## Licence
 
