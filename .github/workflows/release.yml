@@ -1,4 +1,4 @@
-# Push a tag such as v1.0.0: the setup file is built and put into a draft release. You publish it yourself.
+# Push a tag such as v1.0.0: the setup file is built, checked and published as a release.
 name: release
 on:
   push:
@@ -22,8 +22,15 @@ jobs:
       - run: .\.venv\Scripts\python.exe -m pip install -r requirements.txt
       - run: .\.venv\Scripts\python.exe -m pytest -q tests/test_services.py tests/test_files.py
       - run: .\.venv\Scripts\python.exe tools\build_setup.py
-      - name: Draft release
+      - name: The setup installs and starts
+        run: |
+          $home2 = "$env:RUNNER_TEMP\P-Dive"
+          $setup = Start-Process -Wait -PassThru dist\P-Dive-Setup.exe -ArgumentList '/quiet', $home2
+          if ($setup.ExitCode) { throw "setup: $($setup.ExitCode)" }
+          $app = Start-Process -Wait -PassThru "$home2\P-Dive.exe" -ArgumentList '--check'
+          if ($app.ExitCode) { throw "app: $($app.ExitCode)" }
+      - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create $env:TAG dist/P-Dive-Setup.exe dist/P-Dive-Setup.exe.sha256 --repo $env:GITHUB_REPOSITORY --draft --title "P-Dive $env:TAG" --generate-notes
+        run: gh release create $env:TAG dist/P-Dive-Setup.exe dist/P-Dive-Setup.exe.sha256 --repo $env:GITHUB_REPOSITORY --title "P-Dive $env:TAG" --generate-notes

@@ -172,7 +172,7 @@ Tests and the setup file:
 .\.venv\Scripts\python.exe tools\build_setup.py
 ```
 
-The second command writes `dist\P-Dive-Setup.exe` and its checksum. On GitHub, pushing a tag such as `v1.0.0` builds both and puts them into a draft release, which you check and publish.
+The second command writes `dist\P-Dive-Setup.exe` and its checksum. On GitHub, pushing a tag such as `v1.0.0` builds both, checks that the setup installs and starts, and publishes them as a release.
 
 ## Limits
 
