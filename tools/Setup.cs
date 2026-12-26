@@ -29,6 +29,7 @@ class Setup : Form {
     Setup(bool remove) {
         this.remove = remove;
         Text = remove ? "Remove P-Dive" : "P-Dive Setup";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font = new Font("Segoe UI", 10);
         BackColor = Snow;
         ClientSize = new Size(480, 244);
@@ -122,6 +123,7 @@ class Setup : Form {
         using (var key = Registry.CurrentUser.CreateSubKey(Key)) {
             key.SetValue("DisplayName", "P-Dive");
             key.SetValue("Publisher", "P-Dive");
+            key.SetValue("DisplayIcon", Path.Combine(Home, "P-Dive.exe"));
             key.SetValue("InstallLocation", Home);
             key.SetValue("UninstallString", "\"" + Path.Combine(Home, "Uninstall.exe") + "\"");
             key.SetValue("NoModify", 1);

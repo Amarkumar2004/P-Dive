@@ -1,3 +1,5 @@
+![P-Dive](docs/images/cover.png)
+
 # P-Dive
 
 **Say or type what you want, and P-Dive does it on your Windows PC.** It looks at the screen, moves its own cursor, clicks, types and checks the result. It listens, works and writes. It does not talk back.
@@ -152,6 +154,7 @@ P-Dive/
 | Supported AI services | `core/services.py`, `providers/cloud.py`, `providers/gemini/` |
 | How the key is stored | `core/keystore.py` |
 | The setup file | `tools/build_setup.py`, `tools/Setup.cs` |
+| The icon and the cover picture | `tools/make_icon.py` |
 
 Written in Python 3.11, with small Windows helpers in C#.
 

@@ -56,7 +56,7 @@ def content():
 
 def compile_to(exe, *more):
     names = ("System.Windows.Forms", "System.Drawing", "Microsoft.CSharp", "System.Core", "System.IO.Compression")
-    done = subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/optimize+", f"/out:{exe}",
+    done = subprocess.run([str(CSC), "/nologo", "/target:winexe", "/platform:x64", "/optimize+", f"/out:{exe}", f"/win32icon:{ROOT/'desktop/p-dive.ico'}",
                            *(f"/r:{name}.dll" for name in names), *map(str, more)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     if done.returncode:
         raise SystemExit("Not compiled: " + done.stdout.decode("mbcs", "replace")[:2000])

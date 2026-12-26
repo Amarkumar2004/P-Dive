@@ -1,11 +1,13 @@
 """The look of P-Dive: rounded buttons, switches, fields and chat bubbles, drawn with Pillow. Tk thread only."""
 import ctypes
 from ctypes import wintypes
+from pathlib import Path
 import tkinter as tk
 from tkinter import font as fonts, ttk
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageTk
 
+ICON = Path(__file__).with_name("p-dive.ico")
 FONT = "Segoe UI"               # Windows itself adds Hindi letters from Nirmala UI
 # Only snow white, white, greys and black.
 BG, PANEL, SOFT, LINE = "#fafafa", "#ffffff", "#ededef", "#dcdce0"
@@ -51,12 +53,8 @@ def title_bar(window):
 
 
 def app_icon(root):
-    image = Image.new("RGBA", (192, 192))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((4, 4, 188, 188), 48, fill=STRONG)
-    draw.polygon([(62, 44), (62, 142), (86, 120), (104, 156), (122, 147), (104, 112), (136, 112)], fill="white")
-    root._icon = ImageTk.PhotoImage(image.resize((64, 64), Image.Resampling.LANCZOS), master=root)
-    root.iconphoto(True, root._icon)
+    """For every window of P-Dive. The picture comes from tools/make_icon.py."""
+    root.iconbitmap(default=str(ICON))
 
 
 class Chip(tk.Label):
