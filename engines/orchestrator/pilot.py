@@ -16,10 +16,11 @@ from engines.files.user import FILE_STEPS, Files, Several
 from engines.input import ObserveError, idle_seconds
 from engines.memory import Later, SavedTasks
 from engines.planner import brain, direct
-from engines.planner.language import TOKEN, bones, tokens, only_asks, wants_action, wants_place
+from engines.planner.language import TOKEN, bones, related, tokens, only_asks, wants_action, wants_place
 from engines.security import risk
 
 MAX_CALLS, MAX_SECONDS, MAX_PAUSES = 40, 900, 5
+ANSWERS = 180                               # seconds in which new words may still answer the question a goal ended with
 HANDS = {"takeover", "busy", "not_foreground"}
 # What the model is told. Fixed text, so nothing on screen can write here.
 RESULTS = {"done": "done", "changed": "not done: the control moved or changed, look again", "covered": "not done: another window covers it",
@@ -56,6 +57,7 @@ JUST_SCROLL = re.compile(r"((thoda|thodi|aur|list|page|screen|ko|me|mein|the|a|l
 CLOCK = re.compile(r"remind|yaad dila|रिमाइंड|याद दिला|subah|shaam|raat|सुबह|शाम|रात|\btime\b|\bdate\b|samay|\bbaj[ae]\b|tar[ie]+kh|\bdin\b|\bday\b|month|mahina|batter|charg|टाइम|समय|बजे|बजा|तारीख|दिन|महीना|बैटरी|चार्ज", re.I)
 PLAY = re.compile(r"\bplay\b|chala|baja|चला|बजा", re.I)
 NOT_PLAY = re.compile(r"\bpause\b|\bstop\b|band|\brok|volume|awa+z|बंद|रोक|वॉल्यूम|आवाज", re.I)
+HOLDS = "done: the field now holds exactly this text and nothing else"
 NOT_SENT = "done, but nothing is searched yet: press the key enter now, do not pick a suggestion"
 PLAYER = re.compile(r"spotify|vlc|music|gaana|jiosaavn|wynk|media player", re.I)
 NAMED = re.compile(r"you ?tube|यू ?ट्यू?ब", re.I)
@@ -108,6 +110,7 @@ class Pilot:
                  idle=idle_seconds, clock=time.monotonic, settle=.2, files=None, computer=None, tasks=None, later=None):
         self.desktop, self.stop, self.armed, self.ask, self.emit, self.settings = desktop, stop, armed, ask, emit, settings
         self._resolve, self._browse, self._idle, self._clock, self._settle = resolve, browse, idle, clock, settle
+        self._app = installed.here if resolve is installed.resolve else lambda name: (resolve(name) or (None,))[0]
         self.memory, self._notes, self._lock = deque(maxlen=6), [], threading.Lock()
         self.files, self.tasks = files or Files(), tasks or SavedTasks()
         self.later = later or Later()
@@ -115,6 +118,7 @@ class Pilot:
         self.spent = {}
         self._had, self._waited = {}, 0.0   # what was in Downloads before this goal, and seconds spent waiting for one
         self.window, self._pending, self._field = None, "", None
+        self._pending_at = 0.0              # when that question was asked
         self._doubt, self._worked, self._scrolled, self._went = None, False, False, False
         self._level = None                  # where the last slider ended up
         self._fresh_buttons()
@@ -128,6 +132,16 @@ class Pilot:
         with self._lock:
             self._notes.append(text)
 
+    def late(self):
+        """The words that no goal has used. They are gone from here with this."""
+        with self._lock:
+            late, self._notes = self._notes, []
+        return late
+
+    def whole(self, text):
+        """Is it an order that needs no other words, such as "YouTube kholo"? Nothing slow is asked for it."""
+        return direct.alone(text, self._app)
+
     def forget_question(self):
         self._pending = ""
 
@@ -137,30 +151,36 @@ class Pilot:
 
     # Worker thread
 
-    def run(self, model, text, language, window=None):
+    def _answered(self, text, said):
+        """The goal for these words: with the question before them, if they answer it. said: when, if that was before now."""
+        if not self._pending or said is not None and said <= self._pending_at:
+            return text                     # that question stays open
+        before, self._pending = self._pending, ""
+        if self._clock() - self._pending_at > ANSWERS or self.whole(text) and not related(text, before.rsplit("\n", 1)[-1]):
+            return text                     # a request of its own
+        return f"{before}\nUser: {text}"
+
+    def run(self, model, text, language, window=None, said=None):
         """Work until the goal is done. Returns (code, last sentence)."""
         self.language, self.model = language, model
-        goal = f"{self._pending}\nUser: {text}" if self._pending else text
-        self._pending = ""
-        with self._lock:
-            self._notes.clear()
+        goal = self._answered(text, said)
         self._fresh_buttons()
         self._doubt = self._field = None
-        self._read_back = False
+        self._read_back = self._exact = False
         self.spent = dict.fromkeys(("model_ms", "asked_ms", "look_ms", "calls", "steps"), 0)
         self._absent = set()                # names that are surely not in this window
         self._had, self._waited = self.files.downloads(), 0.0
         self.files.begin()
         self.goal, self.window, self.history, self.seen, self.pauses = goal, window or self._front(), [], [], 0
         try:
-            code, say = self._known_here() or self._loop()
+            code, say = not self._notes and self._known_here() or self._loop()
         except RequestError as exc:
             code = exc.code if exc.code in messages.GEMINI else "provider"
             say = messages.pick(messages.GEMINI[code], language)
             self.emit("say", say)
         self.memory.append({"goal": text[:300], "result": say[:300] if code in {"ok", "question"} else code})
         if code == "question":
-            self._pending = f"{goal}\nAssistant asked: {say}"
+            self._pending, self._pending_at = f"{goal}\nAssistant asked: {say}", self._clock()
         return code, say
 
     def _known_here(self):
@@ -266,11 +286,11 @@ class Pilot:
         """A short order for the window in front, such as "neeche scroll karo", "tab band karo" or "Next dabao"."""
         if self.history or not self.settings.allow_actions or self.settings.each_step or "\n" in self.goal or self.tasks.words(self.goal):
             return None
-        order = direct.inside(self.goal)
+        order = direct.inside(self.goal) or self._closing()
         if order is None or order.web and not (self.window and BROWSER.search(self.window.title)):
             return None
         view = None if order.kind in {"window", "system"} else self._look()
-        step = brain.Step(order.kind, text=order.text, amount=order.amount) if order.kind in {"window", "system"} else view and self._as_step(order, view)
+        step = brain.Step(order.kind, text=order.text, amount=order.amount, into=order.where) if order.kind in {"window", "system"} else view and self._as_step(order, view)
         if not step:
             return None                     # the model finds out what is meant
         self._worked = False
@@ -295,6 +315,20 @@ class Pilot:
         say = messages.pick(messages.KEYED, self.language).format(step.key.title()) if step.do == "key" else messages.pick(messages.FINISHED, self.language)
         self.emit("say", say)
         return "ok", say
+
+    def _closing(self):
+        """Closing a program by its name, if it has one window or one of them is in front. It asks by itself about what is not saved. A
+        browser holds many things, so the model finds out what is meant."""
+        name = direct.closes(self.goal)
+        app = name and self._app(name)
+        if not app or BROWSER.search(app):
+            return None
+        plain = lambda text: " ".join(TOKEN.findall(text.casefold()))
+        there = [w for w in [*self.desktop.windows(), *self._folded()]
+                 if f" {plain(w.title)}".endswith(f" {plain(app)}") and not BROWSER.search(w.title) and not risk.private(w.title)]
+        if self.window and any(w.token == self.window.token for w in there):
+            return direct.Inside("window", "close")
+        return direct.Inside("window", "close", where=there[0].title) if len(there) == 1 else None
 
     def _as_step(self, order, view):
         """The step for an order, if this window has exactly one thing that fits."""
@@ -615,13 +649,18 @@ class Pilot:
         mine, real = words(called), words(view.observation.get(step.ref).label)
         return bool(mine and real) and not (mine <= real or real <= mine)
 
-    @staticmethod
-    def _title_button(view, step):
+    def _title_button(self, view, step):
         t = view.observation.get(step.ref) if step.ref and step.do == "click" else None
-        _, y, _, height = t.box if t else (0, 0, 0, 0)
-        if t and t.role == "Button" and t.label in {"Minimize", "Maximize"} and y + height/2 < view.observation.bounds[1] + 45:
-            return replace(step, do="window", ref=None, spot=None, text=t.label.lower(), into="")
-        return step
+        (x, y, width, height), (left, top, across, _) = t.box if t else (0, 0, 0, 0), view.observation.bounds
+        if not t or t.role != "Button" or y + height/2 >= top + 45:
+            return step
+        how = t.label.lower() if t.label in {"Minimize", "Maximize"} else None
+        # New programs call it "Close Calculator". A tab has such a button too, but not in the corner. Unasked it stays a click, with its
+        # question, and so it does in a browser, where it closes every tab.
+        if (t.label in {"Close", f"Close {view.window.title}"} and x + width > left + across - 25 and risk.CLOSING.search(self.words)
+                and not BROWSER.search(view.window.title)):
+            how = "close"
+        return replace(step, do="window", ref=None, spot=None, text=how, into="") if how else step
 
     def _arriving(self):
         """Is something new in Downloads, or on its way? A browser needs a moment to begin."""
@@ -710,11 +749,13 @@ class Pilot:
     def _shorter(view, steps):
         """Typing into a field chooses it already. A click on it first would only take the mouse and the front window."""
         field = lambda s: s.ref and (view.observation.get(s.ref).role == "Text field" or view.observation.get(s.ref).editable)
-        for i in range(len(steps)-2):           # click, select all, type: that is one step
-            first, middle, last = steps[i:i+3]
+        for i in range(len(steps)-2):           # click, select all, perhaps delete, type: that is one step
+            first, middle, *rest = steps[i:]
+            if rest[0].do == "key" and rest[0].key in {"backspace", "delete"}:
+                rest = rest[1:]
             if first.do == "click" and not first.hold and field(first) and middle.do == "key" and middle.key == "ctrl+a" \
-                    and last.do == "type" and last.ref == first.ref:
-                steps = [*steps[:i], replace(last, clear=True), *steps[i+3:]]
+                    and rest and rest[0].do == "type" and rest[0].ref == first.ref:
+                steps = [*steps[:i], replace(rest[0], clear=True), *rest[1:]]
                 break
         return [s for s, after in zip(steps, [*steps[1:], None])
                 if not (s.do == "click" and after and after.do == "type" and after.ref == s.ref and field(s))]
@@ -895,7 +936,8 @@ class Pilot:
                 self._moved.setdefault(name, False)
             searched = step.do == "type" and index + 1 == len(steps) and risk.SEARCH.search(name)
             if step.do not in OWN:
-                self._note(lines[index], f"done, it is now at {self._level}%" if step.do == "set" else NOT_SENT if searched else "done")
+                self._note(lines[index], f"done, it is now at {self._level}%" if step.do == "set" else NOT_SENT if searched
+                           else HOLDS if step.do == "type" and self._exact else "done")
             if step.do != "scroll":
                 self._absent.clear()        # the window may show something else now
             self._worked, self._scrolled = index + 1 == len(steps), step.do == "scroll"
@@ -1092,6 +1134,8 @@ class Pilot:
                     return "done: the file is complete, it is Downloads/newest"
                 if self._notes:
                     return "waiting ended because the user said something new"
+                if getattr(self.settings, "waiting", False):
+                    return "waiting ended because the user asked for something else, which comes next. If only this download is left of the goal, give done"
                 size = going if going is not None else size
                 if waited > (minutes*60 if minutes and going is not None else self._settle*50) or going is not None and not minutes:
                     break
@@ -1135,7 +1179,8 @@ class Pilot:
             return desktop.do(view.window, self.stop, "scroll", box=[x, y, 0, 0], direction=step.direction, amount=step.amount)["code"]
         if do == "type":
             reply = desktop.do(view.window, self.stop, "type", target, text=step.text, **({"clear": True} if step.clear else {}), **({"quiet": True} if quiet else {}))
-            self._read_back = quiet and reply["code"] == "done" and reply.get("verified") is True
+            self._exact = (quiet or step.clear) and reply["code"] == "done" and reply.get("verified") is True
+            self._read_back = quiet and self._exact
             return self._sent(reply)
         if do == "set":
             if target is None or target.role != "Slider":

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 import re
 from urllib.parse import parse_qs, quote_plus, urlsplit
 
-from engines.planner.language import TOKEN, normalize
+from engines.planner.language import TOKEN, normalize, plain_form, says_no
 
 
 @dataclass(frozen=True)
@@ -45,11 +45,22 @@ MORE = re.compile(r"(?<!\S)(?:khol\w*|open|jao|jaa?kar|karo|karke|kar|phir|fir|t
                   r"|खोल\S*|ओपन|जाओ|जाकर|करो|करके|कर|फिर|उसमें|उसको|इसको|इसमें|ये|यह|वो|वह|लिख\S*|बंद|भेज\S*|डाउनलोड|पहल\S*|अगल\S*|पिछल\S*|दूसर\S*|वाला|वाली|वापस|दोबारा|टैब)(?!\S)")
 
 
+_WORK = re.compile(rf"{_IN}|minimi[sz]e|maximi[sz]e|save|copy|paste|cut|mat|nahi|nahin|not|dont|don't|no|never|search|find|play|type|select|delete|remove|send|call|message|mute"
+                   r"|chala\w*|baja\w*|hata\w*|mita\w*|dikha\w*|dekh\w*|bata\w*|bana\w*|dhoo?nd\w*|daal\w*|dal\w*|badal\w*|rok\w*|kam|zyada|plus|minus|into|jod\w*|ghata\w*"
+                   r"|मिनिमाइज|मैक्सिमाइज|सेव|कॉपी|पेस्ट|मत|नहीं|सर्च|प्ले|टाइप|चला\S*|बजा\S*|हटा\S*|मिटा\S*|दिखा\S*|देख\S*|बता\S*|बना\S*|ढूं?ढ\S*|डाल\S*|बदल\S*|रोक\S*|कम|ज्यादा")
+
+
+def _more(name, found=""):
+    """Does this ask for some work, and not only name a thing? "calculator band karo" and "notepad me likhna" hold a name too."""
+    own = re.findall(r"\w+", normalize(found))
+    return any(MORE.search(word) or _WORK.fullmatch(word) for word in name.split() if word not in own)
+
+
 def _plain(text):
     """Only words and the marks a search can need, without the words at both ends that say nothing."""
     text = " ".join(re.sub(r"[\"“”?!]+", " ", normalize(text)).split()).strip(" .,।")
     text = re.sub(rf"^(?:{SOFT} )+", "", text)
-    return re.sub(rf"(?: {SOFT})+$", "", text)
+    return plain_form(re.sub(rf"(?: {SOFT})+$", "", text))
 
 
 def _search(place, words):
@@ -77,6 +88,8 @@ def _named(name, app):
         return None
     site = SITES.get(re.sub(r" (?:website|site|वेबसाइट|साइट)$", "", name))
     found = app(name)
+    if found and _more(name, found):
+        return None
     if found and (not site or site[0].startswith(found)):       # WhatsApp and ChatGPT are both
         return Act("app", name, found)
     return Act("url", site[1], site[0]) if site else None
@@ -149,6 +162,8 @@ INSIDE = [(re.compile(pattern), act) for pattern, act in (
     (rf"{_SONG} (?:ko |को )?(?:pause|roko|rok do|पॉज|रोको|रोक दो){_DO}|pause{_DO}|पॉज{_DO}", Inside("press", "pause")),
     (rf"(?:play|resume|प्ले){_DO}|{_SONG} (?:play|resume|प्ले){_DO}|{_SONG} (?:chalao|चलाओ)", Inside("press", "play")),
     (rf"(?:pc |computer )?(?:mute|म्यूट){_DO}", Inside("system", "mute")), (rf"(?:unmute|अनम्यूट){_DO}", Inside("system", "unmute")))]
+_CLOSES = re.compile(rf"(.+?)(?: (?:app|window|program|ऐप|विंडो|प्रोग्राम))?(?: (?:ko|को))? {_SHUT}|(?:close|quit|exit) (?:the )?(.+?)(?: (?:app|window|program))?")
+_PLACES = re.compile(r"p[ -]?dive|live|पी ?डाइव|लाइव|app|window|program|tab|page|screen|pc|computer|laptop|ऐप|विंडो|प्रोग्राम|टैब|पेज|स्क्रीन|पीसी|कंप्यूटर|लैपटॉप")
 _LEVEL = re.compile(rf"(?:pc ki |pc ka |computer ki )?(volume|awaz|awaaz|aawaz|aawaaz|वॉल्यूम|आवाज|brightness|ब्राइटनेस) (?:ko |को )?(\d{{1,3}})(?: ?%| percent| प्रतिशत| परसेंट)?(?: (?:par|pe|पर|पे))?{_DO}")
 _PRESS = re.compile(rf"(.+?) (?:(?:button |बटन )?(?:ko |को )?(?:dabao|daba do|press karo|दबाओ|दबा दो)|(?:button |बटन )?(?:par|pe|ko|पर|पे|को) (?:click|tap|क्लिक){_DO}|(?:click|क्लिक){_DO}|{_OPEN})|(?:click|press|open)(?: on)? (.+)")
 _TYPE = re.compile(r"(?:(.{1,40}?) (?:me|mein|main|में|मे) )?(.+?) (?:likho|likh do|likh de|type karo|type kar do|लिखो|लिख दो|टाइप करो|टाइप कर दो)|(?:type|write) (.+)", re.I | re.S)
@@ -169,7 +184,7 @@ def inside(goal):
             return act
     if hit := _LEVEL.fullmatch(text):
         return Inside("system", "brightness" if hit[1] in {"brightness", "ब्राइटनेस"} else "volume", int(hit[2])) if int(hit[2]) <= 100 else None
-    if (hit := _TYPE.fullmatch(" ".join(goal.split()).strip(" ।"))):        # the words as the user gave them, capitals included
+    if (hit := _TYPE.fullmatch(plain_form(" ".join(goal.split()).strip(" ।")))):        # the words as the user gave them, capitals included
         words = (hit[2] or hit[3]).strip("\"“”'")
         plainly = hit[1] or re.search(r"type|टाइप", goal, re.I)     # "X likho" alone may also mean: write something about X
         return Inside("type", words, where=normalize(hit[1] or "")) if words and plainly and not _FREE.search(words) and not _VAGUE.search(words.casefold()) else None
@@ -177,6 +192,25 @@ def inside(goal):
         name = re.sub(r"^(?:the|ye|yeh|ये|यह) |(?: (?:button|link|menu|बटन|लिंक))$", "", (hit[1] or hit[2]).strip())
         return Inside("press", name) if name and len(name) <= 60 and not _VAGUE.search(name) and len(JOIN.split(name)) == 1 else None
     return None
+
+
+def closes(goal):
+    """The name in "Calculator band karo", or None. Whether a program has this name is seen later."""
+    hit = _CLOSES.fullmatch(_plain(goal))
+    name = hit and (hit[1] or hit[2])
+    return name if name and len(name) <= 60 and not _VAGUE.search(name) and not _PLACES.fullmatch(name) and not _more(name) and len(JOIN.split(name)) == 1 else None
+
+
+def alone(goal, app=lambda name: None if _VAGUE.search(name) else name):
+    """Is it a whole order, clear without the work or the question before it? "Next dabao" and "Name me Asha likho" may well be a part of
+    that work. Without app every plain name counts as one."""
+    if says_no(goal):
+        return False
+    acts, complete = read(goal, app)
+    order = None if acts else inside(goal)
+    if not acts and (name := closes(goal)) and app(name):
+        return True
+    return bool(acts) and (complete or bool(acts[-1].play)) or order is not None and (order.kind not in {"press", "type"} or order.text in {"play", "pause"})
 
 
 _MINE = re.compile(r"(?<!\S)(?:mer[aei]|apn[aei]|acch?[aei]|achh?[aei]|kuch|wahi|yahi|dusr[aei]|spotify|मेर\S|अपन\S|अच्छ\S|कुछ|वही|यही)(?!\S)")

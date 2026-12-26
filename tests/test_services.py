@@ -2,6 +2,7 @@
 import json
 import threading
 import time
+from unittest.mock import ANY
 
 import httpx2 as http
 import pytest
@@ -248,6 +249,7 @@ def test_a_question_is_answered_only_by_a_plain_yes_or_no():
     got = hear(Service("haan", "what a nice day", "नहीं"), question="Send it?")
     assert [row[:3] for row in got[:2]] == [("answer", True, "haan"), ("answer", False, "नहीं")] and got[2:] == ["stopped"]
     assert all(before - 60 < row[3] < time.monotonic() for row in got[:2])      # when it was said, so an old yes does not count
+    assert hear(Service("YouTube kholo", "haan bhej do"), question="Send it?")[:2] == [("start", "YouTube kholo"), ("answer", True, "haan bhej do", ANY)]
 
 
 def test_a_refused_key_ends_listening_and_a_limit_does_not():

@@ -230,16 +230,16 @@ class App:
         self.log.add(text.removeprefix("> ").removeprefix("You: ") if mine else text,
                      "user" if mine else "note" if color == MUTED else "pdive", color)
 
-    def send(self, text=None, spoken=False):
+    def send(self, text=None, **how):
         text = (text or self.entry.get()).strip()
         if text:
             self.entry.delete(0, "end")
-            if not self.controller.answers(text):       # a spoken yes may not be enough, so the buttons stay
+            if not self.controller.asking:      # its buttons stay until the question is over
                 self.clear()
             self.write("> " + text, STRONG)
             self.pill.heard(text)
             self.wake()
-            self.controller.submit(text, spoken)
+            self.controller.submit(text, **how)
 
     # One way in: whoever speaks or types reaches the same mind
 
@@ -783,6 +783,9 @@ class App:
 
     def _on_spoken(self, text):
         self.send(text, spoken=True)
+
+    def _on_added(self, text):
+        self.send(text, spoken=True, more=True)
 
     def _on_heard_live(self, text):
         self.write("You: " + text, STRONG)

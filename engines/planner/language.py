@@ -15,12 +15,17 @@ def normalize(text):
     return text.replace("\u0901", "\u0902")                 # chandrabindu to anusvara
 
 
+HARD = tuple((re.compile(old), new) for old, new in (("c(?=[eiy])", "s"), ("ch(?=[rl])|c(?!h)", "k"), ("\u094dय(?=[ुू])", ""),
+                                                     ("\u0902(?=[पफबभम])", "m"), ("\u0902(?=[क-ह])", "n")))
 BONES = dict(zip("कखगघचछजझटठडढतथदधनणङञपफबभमयरलवशषसह", "kkggccjjttddttddnnnnppbbmyrlvsssh"))
 
 
 def bones(text):
     """Only the consonants, alike for Hindi and Latin letters: "नेक्स्ट बटन" and "next button" become the same."""
-    text = "".join(BONES.get(c, c) for c in unicodedata.normalize("NFD", text.casefold()))
+    text = unicodedata.normalize("NFD", text.casefold()).replace("\u0901", "\u0902")
+    for old, new in HARD:                    # "कैंसल" is cancel, "यूट्यूब" is YouTube, and "सेटिंग्स" is settings
+        text = old.sub(new, text)
+    text = "".join(BONES.get(c, c) for c in text)
     for old, new in (("x", "ks"), ("ch", "c"), ("sh", "s"), ("ph", "p"), ("q", "k"), ("w", "v"), ("z", "j"), ("f", "p"), ("h", "")):
         text = text.replace(old, new)
     return re.sub(r"(.)\1+", r"\1", re.sub(r"[^b-df-hj-np-tv-z]", "", text))
@@ -29,8 +34,27 @@ def bones(text):
 MIC = {"microphone", "microphones", "mic", "mics", "mike", "maik", "माइक", "माइक्रोफोन"}
 
 
+def _polite():
+    forms = {"kijiye": "karo", "kijiyega": "karo", "कीजिए": "करो", "कीजिये": "करो", "कीजिएगा": "करो", "dijiye": "do", "dijiyega": "do", "dein": "do",
+             "दें": "दो", "दीजिए": "दो", "दीजिये": "दो", "दीजिएगा": "दो"}
+    for roots, ends, plain in (
+            ("खोल लिख रोक भेज खोज ढूंढ डाल निकाल रख बदल चल छोड कर", "ें िए िये िएगा", "ो"), ("चला बजा दबा जा दिखा हटा मिटा बता बना बढा घटा सुना लगा", "एं यें इए इये इएगा", "ओ"),
+            ("khol likh rok bhej khoj dhoond dhund daal nikal rakh badal chal chhod kar", "en ein iye iyega", "o"),
+            ("chala baja daba ja dikha hata mita bata bana badha ghata suna laga", "en ein yen yein iye yiye iyega", "o")):
+        forms |= {root + end: root + plain for root in roots.split() for end in ends.split()}
+    return forms
+
+
+FORMS = _polite()                           # "खोलें" and "kholiye" say what "खोलो" and "kholo" say, and Google often writes them
+
+
+def plain_form(text):
+    """The verb at the end of an order in its plain form. The other words may be a name or the words of a search, and stay."""
+    return re.sub(r"[^\s.।!?,]+(?=[\s.।!?,]*$)", lambda last: FORMS.get(normalize(last[0]), last[0]), text, count=1)
+
+
 def tokens(text):
-    return ["microphone" if t in MIC else t for t in TOKEN.findall(normalize(text))]
+    return ["microphone" if t in MIC else FORMS.get(t, t) for t in TOKEN.findall(normalize(text))]
 
 
 def words(text):
@@ -224,6 +248,35 @@ def speaks(codes):
     _HINDI = not codes or bool({"hi", "mr", "pa", "gu", "bn", "ur"} & set(codes))
 
 
+def changes(text):
+    """Does it correct the work that is going on, or add to it? Anything else said meanwhile is a request of its own."""
+    said = tokens(text)
+    return bool(set(said) & (NO | CANCEL | CHANGE)) or bool(said) and said[0] in ALSO
+
+
+def says_no(text):
+    return bool(set(tokens(text)) & NO)
+
+
+def names_what(text):
+    """Does it say what is to stop, such as "gaana band karo"? Then it is an order, and not only a stop."""
+    return for_computer(text) and not says_stop(text) and not says_no(text)
+
+
+def related(text, question):
+    """Do the words name something that the question names too? Then they are about it."""
+    asked = {bones(t) for t in tokens(question)}
+    return any(len(bones(t)) > 1 and bones(t) in asked for t in tokens(text) if t not in POLITE | DOING)
+
+
+def new_request(text, question):
+    """Said while a question is open: is it a request of its own, and no answer?"""
+    return for_computer(text) and not set(tokens(text)) & (YES | NO | CANCEL) and not related(text, question)
+
+
+CHANGE = words("not dont wrong instead rather only actually wait also too galat jagah bajay bajaye balki sirf matlab bhi "
+               "गलत जगह बजाय बल्कि सिर्फ मतलब भी")
+ALSO = words("aur and phir fir then plus और फिर")
 POLITE = words("hai kar karo karde kardo karna kariye kijiye do de dena dijiye please plz pls bilkul sure go ahead bhai bhaiya yaar sir to toh ab abhi phir fir "
                "chalo chal is ise isko ye yeh it do daba dabao dabado click press abhi "
                "है कर करो करदो करना करिए कीजिए दो दे देना दीजिए प्लीज़ बिल्कुल बिलकुल भाई भैया यार सर तो अब अभी फिर चलो चल इसे इसको ये यह दबा दबाओ क्लिक")

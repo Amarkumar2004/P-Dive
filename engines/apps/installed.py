@@ -103,6 +103,12 @@ def resolve(wanted, listed=installed):
     return (name, lambda: os.startfile("shell:AppsFolder\\" + apps[name])) if name else None
 
 
+def here(name):
+    """The full name of an app in the list that was read last, or None. It never waits for Windows."""
+    found = resolve(name, lambda: _cache)
+    return found and found[0]
+
+
 def host(url):
     """The host of a plain web address, or None for anything else."""
     try:

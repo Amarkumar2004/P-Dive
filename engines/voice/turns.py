@@ -7,9 +7,9 @@ import threading
 import time
 
 from core.contracts import RequestError
-from engines.planner.language import for_computer, plain_answer, refuses, says_stop
+from engines.planner.language import for_computer, new_request, plain_answer, refuses, says_stop
 from engines.voice.languages import short
-from engines.voice.live import QUIET_LIMIT, Helper, _peak
+from engines.voice.live import QUIET_LIMIT, Helper, Voice, _peak
 
 PAUSE, LEAST, LONGEST = .8, .25, 30         # seconds of silence that end a sentence, of voice that make one, and at most
 # What speech models write for noise.
@@ -22,13 +22,11 @@ Reply with one word, YES or NO."""
 
 def sentences(chunks):
     """Cut 16 kHz, 16-bit sound into sentences. Yields (state, value): ("level", peak) for each piece, ("said", pcm) at the end of one."""
-    before, noise, said = deque(maxlen=4), deque([0.0], 200), []
+    before, ear, said = deque(maxlen=4), Voice(), []
     voice = quiet = 0.0
     for chunk in chunks:
-        peak, long = _peak(chunk), len(chunk)/32000
-        noise.append(peak)
-        loud = peak > max(.015, 3*sorted(noise)[len(noise)//10])         # louder than the usual noise here
-        yield "level", peak
+        long, loud = len(chunk)/32000, ear(chunk)
+        yield "level", _peak(chunk)
         if not said and not loud:
             before.append(chunk)
             continue
@@ -50,6 +48,7 @@ class Turns:
         self._provider, self._stop, self._hooks, self._mic, self._helper, self._clock = provider, stop, hooks, mic, helper, clock
         self._working, self._known, self._asking, self._hints = working, known, asking, short(hints)
         self._said, self._code, self._heard_at = queue.Queue(), None, clock()
+        self.began = None                   # when the user began to say what was passed on last
         self._thread = threading.Thread(target=self._main, name="pdive-turns", daemon=True)
 
     def start(self):
@@ -131,13 +130,15 @@ class Turns:
             if "partial" in self._hooks:
                 self._hooks["partial"](text[-300:])
             question = self._asking()
+            yes = plain_answer(text, question or "")
             if says_stop(text):
                 self._hooks["stop"]()
-            elif question is not None:          # only a yes or no counts now, and only one that was said after the question
-                yes = plain_answer(text, question)
-                if yes is not None or refuses(text):
-                    self._hooks["answer"](yes, text, began)
+            elif question is not None and (yes is not None or refuses(text)):       # counts only if it was said after the question
+                self._hooks["answer"](yes, text, began)
+            elif question is not None and not new_request(text, question):          # talk in the room is no answer
+                continue
             elif self._meant(text) and not self._stop.is_set():
+                self.began = began
                 self._hooks["start"](text)
 
     def _meant(self, text):

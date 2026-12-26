@@ -72,6 +72,7 @@ Paste a key and press **Save**. P-Dive recognizes most keys by their form, asks 
 | Esc twice | Stop the task |
 | Ctrl+Alt+X | Stop everything, also listening |
 | Your mouse or keyboard | P-Dive pauses until your hands rest |
+| Another order while it works | It is done right after the running task. "No, write Ravi" corrects the running one |
 
 P-Dive asks before risky steps such as sending, deleting, paying, installing and signing in. Say "yes" or press the button. It does not type into password fields or terminals.
 
@@ -95,6 +96,7 @@ flowchart TD
     G --> I{Finished?}
     I -- no --> C
     I -- yes --> J([Shows the result])
+    J -. you asked for something else meanwhile .-> B
     X([Esc twice or Ctrl+Alt+X]) -. stops at any point .-> Z
 ```
 

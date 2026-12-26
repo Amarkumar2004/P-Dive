@@ -637,6 +637,20 @@ def test_what_can_be_opened_without_a_model(goal, acts, complete):
     assert ([a.text if a.kind == "url" else a.name for a in found], whole) == (acts, complete)
 
 
+@pytest.mark.parametrize("goal, acts", [
+    ("calculator band karo aur notepad kholo", []), ("notepad band karke calculator kholo", []), ("calculator me 5 plus 5 karo aur notepad kholo", []),
+    ("calculator minimize aur notepad kholo", []), ("notepad me hisaab kholo", []), ("notepad save karo aur calculator kholo", []), ("notepad mat kholo", []),
+    ("notepad aur calculator kholo", ["Notepad", "Calculator"]), ("google play games kholo", ["Google Play Games"]), ("valorant game kholo", ["VALORANT"]), ("on screen keyboard kholo", ["On-Screen Keyboard"]),
+    ("notepad app kholo aur calculator open karo", ["Notepad", "Calculator"])])
+def test_other_work_with_a_program_is_not_opening_it(goal, acts):
+    """The list of programs finds a name also inside a longer text."""
+    there = dict.fromkeys(("Calculator", "Notepad", "Google Play Games", "VALORANT", "On-Screen Keyboard"), "id")
+    app = lambda name: (installed.resolve(name, lambda: there) or (None,))[0]
+    assert app("calculator band karo") == "Calculator"
+    assert [a.name for a in direct.read(goal, app)[0]] == acts and (acts or not direct.alone(goal, app))
+    assert direct.closes("notepad band karo") == "notepad" and direct.closes("notepad me likhna band karo") is None
+
+
 @pytest.mark.parametrize("goal, kind, text", [
     ("tab band karo", "key", "ctrl+w"), ("अगले टैब पर जाओ", "key", "ctrl+tab"), ("wapas jao", "key", "alt+left"), ("page refresh karo", "key", "f5"), ("neeche scroll karo", "scroll", "down"),
     ("thoda upar scroll karo", "scroll", "up"), ("copy karo", "key", "ctrl+c"), ("आवाज 30 करो", "system", "volume"), ("brightness 70 karo", "system", "brightness"),
@@ -1187,9 +1201,20 @@ def test_one_line_of_typing_ends_even_if_the_model_wants_to_look_again(tmp_path,
         assert len(user.c.brain.sent) == (looks if verified else 2), (goal, verified)
 
 
+def test_the_model_hears_that_a_field_holds_exactly_the_text(tmp_path):
+    """Else it types the same again and again when it is not sure."""
+    for clear, verified, exact in ((True, True, True), (False, True, True), (True, False, False)):
+        desktop = Screen(FIELD, button("Next"))
+        desktop.do = lambda *a, **k: {"code": "done", "acted": True, "verified": verified}
+        user = user_with(tmp_path, desktop, act({"do": "type", "id": 1, "what": "Name", "text": "Meena", "clear": clear}), DONE)
+        user.say("Name me Meena likho aur City 5 kholo")
+        assert ("exactly this text" in user.c.brain.sent[1]["so_far"][0]["result"]) is exact
+
+
 def test_the_text_of_a_field_is_replaced_in_one_step(tmp_path):
     typed = {"do": "type", "id": 1, "text": "Meena"}
-    for steps, clear in (((typed,), None), (({**typed, "clear": True},), True), ((click(1), {"do": "key", "key": "ctrl+a"}, typed), True)):
+    chosen = click(1), {"do": "key", "key": "ctrl+a"}
+    for steps, clear in (((typed,), None), (({**typed, "clear": True},), True), ((*chosen, typed), True), ((*chosen, {"do": "key", "key": "backspace"}, typed), True)):
         desktop, seen = Screen(FIELD, button("Next")), []
         desktop.do = lambda *a, **k: seen.append(k) or {"code": "done", "acted": True, "verified": True}
         user = user_with(tmp_path, desktop, {**act(*steps), "status": "done"}, DONE)
@@ -1466,11 +1491,19 @@ def in_browser(*targets):
 
 
 def test_closing_a_tab_does_not_close_the_browser(tmp_path):
-    desktop = in_browser(button("Close", box=(760, 4, 30, 20)))
-    user = user_with(tmp_path, desktop, act(click(1)), act({"do": "key", "key": "ctrl+w"}), DONE)
-    user.say("yeh tab band karo")
-    assert [s for s in desktop.sent if s[0] == "invoke"] == [] and "whole window" in user.c.brain.sent[1]["so_far"][0]["result"]
-    assert not asked(user) and desktop.sent[-1][2] == "ctrl+w"          # the user said it, and one key brings a tab back
+    for box in ((760, 4, 30, 20), (770, 0, 46, 32)):                    # a little inside, and right in the corner
+        desktop = in_browser(button("Close", box=box))
+        user = user_with(tmp_path, desktop, act(click(1)), act({"do": "key", "key": "ctrl+w"}), DONE)
+        user.say("yeh tab band karo")
+        assert [s for s in desktop.sent if s[0] == "invoke"] == [] and "whole window" in user.c.brain.sent[1]["so_far"][0]["result"]
+        assert not asked(user) and desktop.sent[-1][2] == "ctrl+w"      # the user said it, and one key brings a tab back
+
+
+def test_a_whole_browser_closes_only_after_a_yes(tmp_path):
+    desktop = in_browser(button("Close", box=(770, 0, 46, 32)))
+    user = user_with(tmp_path, desktop, act(click(1)), DONE, answer=False)
+    user.say("chrome band karo")
+    assert asked(user) and not [s for s in desktop.sent if s[0] == "invoke"]
 
 
 def test_search_words_are_sent_at_once_and_reach_the_search_field(tmp_path):
@@ -1652,6 +1685,340 @@ def test_a_clear_spoken_yes_approves_a_risky_step(tmp_path):
     user.c.submit("haan, kar do", spoken=True)
     user.c.join(5)
     assert desktop.sent == [("invoke", "Send", None)]
+
+
+# Several orders, one after the other
+
+def test_new_orders_wait_for_the_running_goal_and_follow_in_order(tmp_path):
+    desktop = Screen(button("A"), button("B", 300), button("C", 500))
+    more = lambda: [user.c.submit(text, spoken=True) for text in ("B dabao", "C dabao")] and act(click(1))
+    user = user_with(tmp_path, desktop, more, DONE, act(click(2)), DONE, act(click(3)), DONE)
+    user.say("A dabao")
+    assert [s[1] for s in desktop.sent] == ["A", "B", "C"]
+    assert [r["goal"] for r in user.c.brain.sent] == ["A dabao"]*2 + ["B dabao"]*2 + ["C dabao"]*2
+    assert not any(r["notes_from_user"] for r in user.c.brain.sent) and not user.c.piloting
+    assert [t for t in user.of("say") if t.startswith(messages.NEXT[2])] == [messages.NEXT[2] + "B dabao", messages.NEXT[2] + "C dabao"]
+    assert user.of("state").count("idle") == 1 and user.of("state")[-1] == "idle"
+
+
+@pytest.mark.parametrize("early", (False, True))
+def test_a_new_order_during_a_question_is_done_next(tmp_path, early):
+    """It means no to the question. Said before the question could be read, it only waits."""
+    desktop = Screen(button("Send"), button("Draft", 300))
+    user = user_with(tmp_path, desktop, act(click(1)), *[DONE]*early, act(click(2)), DONE, answer=None)
+    user.c.submit("mail taiyar karo")
+    assert user.asking.wait(5)
+    user.c._asked_at -= 0 if early else 5
+    user.c.submit("Draft wala khol do", spoken=True)
+    if early:
+        user.c.submit("Draft wala khol do", spoken=True)        # said again, since nothing seemed to happen
+        time.sleep(.2)
+        assert user.c.asking and desktop.sent == []
+        user.c.submit("haan", spoken=True)
+        assert user.c._spoken_answer(True, "haan", time.monotonic() + 1) == "passed on" or not user.c.asking
+    user.c.join(5)
+    assert [s[1] for s in desktop.sent] == ["Send"]*early + ["Draft"]
+
+
+def test_orders_said_while_it_works_go_through_the_real_window(tmp_path):
+    """Spoken words arrive there as events: an order, then the next one, and a correction of the first."""
+    from desktop.app import App
+
+    class NoHotkey:
+        armed = True
+
+        def __init__(self, callback, on_open=None):
+            pass
+
+        def close(self):
+            pass
+    go, desktop = threading.Event(), Screen(button("A"), button("B", 300))
+    model = Script(lambda: go.wait(8) and act(click(1)), DONE)
+    root = new_root()
+    root.withdraw()
+    app = App(root, desktop=desktop, voice=FakeVoice(), hotkey=NoHotkey, agreed=tmp_path/"agreed.txt", connect=lambda: model, consent=lambda text: True)
+
+    def until(ready):
+        limit = time.monotonic() + 8
+        while not ready() and time.monotonic() < limit:
+            root.update()
+            time.sleep(.01)
+        assert ready()
+    app.controller.emit("spoken", "mail taiyar karo")
+    until(lambda: model.sent)
+    app.controller.emit("spoken", "B dabao")
+    app.controller.emit("added", "nahi, Ravi likho")
+    until(lambda: app.controller.waiting and app.controller.pilot._notes)
+    go.set()
+    until(lambda: not app.controller.piloting)
+    app.close()
+    assert [(r["goal"], r["notes_from_user"]) for r in model.sent[:2]] == [("mail taiyar karo", []), ("mail taiyar karo", ["nahi, Ravi likho"])]
+    assert desktop.sent[-1][1] == "B"
+
+
+def test_stop_also_forgets_the_orders_that_wait(tmp_path):
+    desktop = Screen(button("A"), button("B", 300))
+    user = user_with(tmp_path, desktop, lambda: user.c.submit("B dabao", spoken=True) or user.c.submit("nahi, C") or user.c.halt_goal_only() or act(click(1)))
+    user.say("A dabao")
+    assert desktop.sent == [] and not user.c.waiting and len(user.c.brain.sent) == 1
+    user.c.brain = Script(act(click(1)), DONE)
+    user.say("A dabao")
+    assert desktop.sent == [("invoke", "A", None)] and not user.c.brain.sent[0]["notes_from_user"]
+
+
+def test_an_error_in_one_goal_does_not_lose_the_next(tmp_path):
+    desktop = Screen(button("A"), button("B", 300))
+    user = user_with(tmp_path, desktop, lambda: user.c.submit("B dabao", spoken=True) or 1/0, act(click(2)), DONE)
+    user.say("A dabao")
+    assert [s[1] for s in desktop.sent] == ["B"] and user.of("say")[-1] == "Ho gaya." and not user.c.piloting
+
+
+def test_a_new_request_is_no_answer_to_the_question_before_it(tmp_path):
+    name, site = {"status": "ask", "say": "Kaunsa naam?"}, ("url", "https://www.youtube.com/", None)
+    desktop = Screen(button("A"))
+    user = user_with(tmp_path, desktop, name, DONE)
+    user.say("naam likho")
+    user.say("YouTube kholo")
+    assert site in desktop.sent and [r["goal"] for r in user.c.brain.sent[:2]] == ["naam likho", "YouTube kholo"]
+    desktop = Screen(button("A"))                       # asked for before that question came: it stays open
+    user = user_with(tmp_path, desktop, lambda: user.c.submit("YouTube kholo", spoken=True) or name, DONE)
+    user.say("naam likho")
+    assert site in desktop.sent
+    user.say("Ravi")
+    assert user.c.brain.sent[-1]["goal"] == "naam likho\nAssistant asked: Kaunsa naam?\nUser: Ravi"
+
+
+def test_words_said_before_a_question_are_no_answer_to_it(tmp_path):
+    """They reach the program a second later, when the question is already there."""
+    from types import SimpleNamespace as N
+    user = user_with(tmp_path, Screen(button("A")), {"status": "ask", "say": "Kaunsa naam?"}, DONE)
+    user.say("naam likho")
+    user.c.live = N(began=time.monotonic() - 9, decide=user.c.brain.decide, report=lambda text: None)
+    for text, goal in (("A dabao", "A dabao"), ("Ravi", "naam likho\nAssistant asked: Kaunsa naam?\nUser: Ravi")):
+        user.c.submit(text, spoken=True)
+        user.c.join(5)
+        assert user.c.brain.sent[-1]["goal"] == goal
+        user.c.live.began = time.monotonic() + 1
+
+
+def test_nobody_is_told_to_say_yes_without_a_question(tmp_path):
+    user = user_with(tmp_path, Screen(button("A")), DONE)
+    user.say("A dabao")
+    said = user.of("say")
+    assert user.c._spoken_answer(False, "").startswith("ignored") and user.c._spoken_answer(True, "haan").startswith("ignored") and user.of("say") == said
+
+
+def heard(text, done=False):
+    from types import SimpleNamespace as N
+    return content(input_transcription=N(text=text), turn_complete=done)
+
+
+def passed(script, *kinds, **options):
+    """What a live session passes on for these events."""
+    live, told, calls, _, over = live_with(script, **options)
+    script.live = live
+    assert over.wait(40)
+    return [c for c in calls if c[0] in kinds], [t for t in told if not isinstance(t, dict)]
+
+
+@pytest.mark.parametrize("given, late", [("कैलकुलेटर खोलो।", False), ("नोटपैड खोलें।", False), ("कैलकुलेटर खोलो।", True)])
+def test_two_orders_in_one_breath_are_both_done(monkeypatch, given, late):
+    """The model passes on only one of them, and at times before the words arrive."""
+    import asyncio
+    from engines.voice import live as module
+    monkeypatch.setattr(module, "SLOW", .2)
+    both = ["नोटपैड खोलें।", "कैलकुलेटर खोलो।"]
+
+    async def script(session):
+        events = [heard(" ".join(both)), tool(("start_task", {"goal": given}))]
+        for event in events[::-1] if late else events:
+            yield event
+        await asyncio.sleep(.8)
+        script.live.close()
+    starts = [c[1] for c in passed(script, "start", "note")[0]]
+    assert sorted(starts) == sorted(both) and (late or starts == both)
+
+
+def test_an_order_that_needs_no_model_does_not_wait_for_it():
+    import asyncio
+    seen = []
+
+    async def script(session):
+        for words in ("YouTube kholo", "Name wale khane me Asha likho"):
+            yield heard(words)
+            await asyncio.sleep(1.4)
+            seen.append(len([c for c in calls if c[0] == "start"]))
+            await asyncio.sleep(1.4)
+        live.close()
+    live, _, calls, _, over = live_with(script)
+    assert over.wait(40) and seen == [1, 1]             # the second may still get better words from the model
+    assert [c[1] for c in calls if c[0] == "start"] == ["YouTube kholo", "Name wale khane me Asha likho"]
+
+
+@pytest.mark.parametrize("fails", (False, True))
+def test_while_the_user_speaks_the_steps_come_from_the_model_that_hears_nothing(fails):
+    """The open session would mix up the steps and the words, and miss a part of them."""
+    def ordinary(rules, request, *_):
+        if fails:
+            raise RequestError("overloaded")
+        return json.dumps({**DONE, "say": request["goal"]})
+
+    async def script(session):
+        yield tool(("next", {"state": int(json.loads((await session.until("[STATE]")).removeprefix("[STATE] ").split("\nCall next.")[0])["state"]), **DONE}))
+    live, told, _, _, over = live_with(script, provider=ordinary, limit=20, waiting=lambda: True)
+    assert live._ready.wait(10)
+    live._loud_at, began = time.monotonic() + 60, time.monotonic()
+    said = json.loads(live.decide("rules", {"goal": "x"}, {}, None))["say"]
+    state = any("[STATE]" in str(t.get("text")) for t in told if isinstance(t, dict))
+    live.close()
+    assert time.monotonic() - began < 8 and (said, state) == (("Ho gaya.", True) if fails else ("x", False)) and over.wait(10)
+
+
+def test_steps_for_a_new_order_are_not_taken_for_the_running_goal():
+    """The model hears an order while it is asked for the steps of another goal, and mixes them up."""
+    import asyncio
+    calculator = act({"do": "open_app", "what": "Calculator", "text": "Calculator"})
+
+    async def script(session):
+        await session.until("[STATE]")
+        yield heard("कैलकुलेटर खोलो।")
+        yield tool(("next", {"state": 1, **calculator}))
+        yield tool(("next", {"state": 1, **act(click(1))}))
+        await asyncio.sleep(1.6)
+        live.close()
+    live, told, calls, _, over = live_with(script, provider=lambda *a: time.sleep(3) or "{}", working=lambda: True)
+    assert live._ready.wait(10)
+    steps = json.loads(live.decide("rules", {"goal": "Name me Asha likho aur Next dabao"}, {}, None))["steps"]
+    assert steps == [click(1)] and over.wait(10)
+    refused = next(t for t in told if not isinstance(t, dict))
+    assert refused.response["result"].startswith("not done") and refused.scheduling == "INTERRUPT"
+    assert [c for c in calls if c[0] in {"start", "note"}] == [("start", "कैलकुलेटर खोलो।")]
+
+
+def test_two_requests_are_the_same_only_if_they_are_about_the_same():
+    from engines.voice.live import _alike
+    for a, b, same in (("Calculator kholo", "कैलकुलेटर खोलें।", True), ("Notepad kholo", "Notepad kholo aur Asha likho", True), ("YouTube kholo.", "यूट्यूब खोलो", True),
+                       ("Gmail kholo", "Excel kholo", False), ("Gmail kholo", "tere gaane me dil kholo", False), ("Next dabao", "Send dabao", False),
+                       ("volume kam karo", "gaana band karo", False), ("tab band karo", "window band karo", False), ("PC band karo", "पीसी बंद कर दो", True)):
+        assert _alike(a, b) is same, (a, b)
+
+
+def test_an_older_request_given_again_is_questioned_once():
+    import asyncio
+
+    async def script(session):
+        for words, goals in (("कैलकुलेटर खोलो।", ["कैलकुलेटर खोलो।"]), ("Send wala button dabao", ["कैलकुलेटर खोलो।", "Send wala button dabao"]),
+                             ("we were going home", ["कैलकुलेटर खोलो।"]*2)):      # it insists: the words were written down wrongly
+            await asyncio.sleep(.05)
+            script.live._loud_at = time.monotonic() + 1     # the user speaks
+            yield heard(words)
+            for goal in goals:
+                yield tool(("start_task", {"goal": goal}))
+        script.live.close()
+    calls, results = passed(script, "start")
+    assert [c[1] for c in calls] == ["कैलकुलेटर खोलो।", "Send wala button dabao", "कैलकुलेटर खोलो।"]
+    assert [r.response["result"].startswith("not done") for r in results] == [False, True, False, True, False]
+
+
+def test_an_order_to_stop_something_is_done_and_a_stop_always_stops():
+    async def script(session):
+        for words in ("गाना बंद करो", "Ruko"):
+            yield heard(words)
+            yield tool(("stop_task", {}))
+        script.live.close()
+    assert passed(script, "start", "stop")[0] == [("stop",), ("start", "गाना बंद करो"), ("stop",)]
+
+
+def test_which_orders_are_the_same_request():
+    from engines.voice.live import _alike
+    for a, b, same in (("Gmail kholo", "जीमेल खोलो", True), ("Paint kholo", "पेंट खोलो", True), ("Notepad kholo", "नोटपैड खोलें", True),
+                       ("Word kholo", "वर्ड ओपन करो", True), ("Gmail kholo", "Gmail me Rahul ko mail likho", True),
+                       ("गूगल खोलो", "गुगल खोलो", True), ("Whatsapp kholo", "WhatsApp khol do", True),
+                       ("Paint kholo", "Notepad kholo", False), ("Notepad kholo", "Paint kholo", False), ("Paint kholo", "Photos kholo", False),
+                       ("Steam kholo", "Teams kholo", False), ("Mail kholo", "Zoom kholo", False), ("Paint kholo", "नोटपैड खोलो", False), ("फोटोस खोलो", "पेंट खोलो", False), ("Word kholo", "Discord kholo", False),
+                       ("Gmail kholo", "Excel kholo", False), ("Chrome kholo", "Paint kholo", False)):
+        assert _alike(a, b) is same, (a, b)
+
+
+def test_closing_another_program_does_not_end_the_running_work():
+    """The live model takes "Calculator band karo" for a stop at times. For the program that is worked in, and for P-Dive, it is one."""
+    from engines.planner import direct
+    from engines.planner.language import bones
+
+    async def script(session):
+        script.live._about = bones("Notepad me hello likho")
+        for words in ("Calculator band karo", "Notepad band karo", "P-Dive band karo", "Ruko, Paint band karo"):
+            yield heard(words)
+            yield tool(("stop_task", {}))
+        script.live.close()
+    there = {"calculator": "Calculator", "notepad": "Notepad", "paint": "Paint", "p-dive": "P-Dive"}.get
+    calls, _ = passed(script, "start", "stop", working=lambda: True, alone=lambda text: direct.alone(text, there))
+    assert calls == [("start", "Calculator band karo"), ("stop",), ("start", "Notepad band karo"), ("stop",), ("stop",), ("start", "Paint band karo")]
+
+
+def test_with_music_only_whole_orders_count_without_the_model():
+    """Songs hold words such as "dil kholo" too. In a quiet room the model is more often wrong than such words."""
+    import asyncio
+    from types import SimpleNamespace as N
+    from engines.planner import direct
+
+    async def script(session):
+        await asyncio.sleep(.2)
+        for noisy, order in ((True, "YouTube kholo"), (False, "Gmail kholo")):
+            script.live._ear = N(noisy=noisy)
+            for words in ("tere gaane me dil kholo", order):
+                yield heard(words)
+                yield tool(("ignore", {}))
+        script.live.close()
+    calls, _ = passed(script, "start", alone=lambda text: direct.alone(text, lambda name: None))
+    assert [c[1] for c in calls] == ["YouTube kholo", "tere gaane me dil kholo", "Gmail kholo"]
+
+
+def test_the_end_of_a_sentence_is_told_when_google_cannot_hear_it():
+    """Google waits for silence, and music never gives it: the words then come ten seconds late or not at all."""
+    import numpy as np
+    from engines.interruption import StopSignal
+    from engines.voice.live import Live
+    noise = np.random.default_rng(3)
+    for music, least, most in ((0, 1.2, 1.7), (.05, .7, 1.2)):
+        now = [100.0]
+        live = Live(None, StopSignal(), {}, helper=None, clock=lambda: now[0])
+
+        def hear(seconds, voice=0.0):
+            ends = []
+            for n in range(round(seconds*10)):
+                now[0] += .1
+                sound = noise.normal(0, 20 + 32768*music, 1600) + noise.normal(0, 1 + 32768*voice, 1600)
+                if live._listen(np.clip(sound, -32768, 32767).astype("<i2").tobytes()):
+                    ends.append(n/10)
+            return ends
+        hear(8)                                         # it gets to know the room
+        assert hear(3) == [] and live._ear.noisy is bool(music)
+        assert hear(1.5, voice=.25) == [] and live._clock() - live._loud_at < .2
+        ends = hear(5)
+        assert len(ends) == 1 and least <= ends[0] <= most, (music, ends)
+        hear(1.5, voice=.25)
+        live._said_at = live._cut_at = now[0]           # the words are here already
+        assert hear(5) == []
+        hear(12, voice=.25)                             # a fan was switched on: that is the usual sound now
+        assert live._clock() - live._loud_at > 3
+
+
+def test_one_name_in_both_scripts_and_polite_forms_of_an_order():
+    from engines.planner import direct
+    from engines.planner.language import bones, for_computer
+    for a, b in (("Calculator", "कैलकुलेटर"), ("YouTube", "यूट्यूब"), ("Settings", "सेटिंग्स"), ("Chrome", "क्रोम"), ("Cancel", "कैंसल"), ("Continue", "कंटिन्यू"),
+                 ("Accept", "एक्सेप्ट"), ("Facebook", "फेसबुक"), ("Computer", "कंप्यूटर"), ("Search", "सर्च"), ("chat", "चैट")):
+        assert bones(a) == bones(b), (a, b)
+    app = {"notepad": "Notepad", "नोटपैड": "Notepad"}.get
+    for polite, plain in (("नोटपैड खोलें।", "नोटपैड खोलो"), ("notepad kholiye", "notepad kholo"), ("नोटपैड खोल दीजिए", "नोटपैड खोल दो"), ("नीचे स्क्रॉल करें", "नीचे स्क्रॉल करो"),
+                          ("वापस जाएं", "वापस जाओ"), ("ये टैब बंद कर दीजिए।", "ये टैब बंद कर दो"), ("नेक्स्ट दबाएं", "नेक्स्ट दबाओ"), ("नेम में रवि लिखें", "नेम में रवि लिखो")):
+        assert (direct.read(polite, app), direct.inside(polite)) == (direct.read(plain, app), direct.inside(plain)) != (([], False), None), polite
+        assert for_computer(polite)
+    assert "%E0%A4%95%E0%A4%B0%E0%A5%87%E0%A4%82" in direct.read("यूट्यूब पर योग कैसे करें सर्च करें", app)[0][0].text      # the words of a search stay
+    for text, whole in (("नोटपैड खोलें", True), ("gaana rok do", True), ("neeche scroll karo", True), ("Next dabao", False), ("Name me Ravi likho", False),
+                        ("nahi, notepad kholo", False), ("doosra wala kholo", False), ("mummy aa rahi hai", False)):
+        assert direct.alone(text) is whole, text
 
 
 # The connector and the key

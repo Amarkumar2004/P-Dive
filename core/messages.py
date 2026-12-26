@@ -120,6 +120,7 @@ MIC_CHOSEN = ("Chosen: ", "इसे चुना: ", "Ise chuna: ")
 MIC_DEAD = ("No microphone picked up a voice. Check the headset's mute button, the plug and the Windows sound settings.",
             "किसी माइक में आवाज़ नहीं आई। हेडसेट का म्यूट बटन, प्लग और Windows की साउंड सेटिंग देखिए।",
             "Kisi mic me awaaz nahi aayi. Headset ka mute button, plug aur Windows ki Sound settings dekhein.")
+NEXT = ("Next: ", "इसके बाद: ", "Iske baad: ")
 KEYED = ("Pressed {}.", "{} दबाया।", "{} dabaya.")
 OPENED = ("{} is open.", "{} खुल गया।", "{} khul gaya.")
 STARTING = ("{} has been started and is still loading.", "{} शुरू कर दिया है, खुलने में थोड़ा समय लग रहा है।", "{} shuru kar diya hai, khulne me thoda time lag raha hai.")

@@ -1,4 +1,5 @@
 """The user's files, downloads, windows and saved tasks. Everything happens in a temporary folder, with a pretended Recycle Bin."""
+from dataclasses import replace
 from datetime import datetime
 import json
 import threading
@@ -473,6 +474,42 @@ def test_the_title_bar_buttons_are_a_window_step(home):
     user = user_with(home, desktop, {**act({"do": "click", "what": "Minimize", "id": 1}), "status": "done"}, computer=computer)
     user.say("window chhoti karo")
     assert computer.did == [(WINDOW.title, "minimize")] and len(user.c.brain.sent) == 1 and not desktop.sent
+
+
+@pytest.mark.parametrize("label, left, goal, did, asks", [
+    ("Close", 760, "hisaab wala window band karo", True, False), (f"Close {WINDOW.title}", 760, "hisaab band karo", True, False),
+    ("Close", 760, "hisaab dekho", False, True), ("Close", 300, "hisaab band karo", False, True), ("Close Asha", 760, "hisaab band karo", False, True)])
+def test_the_close_button_of_a_window_needs_no_yes_if_the_user_said_it(home, label, left, goal, did, asks):
+    """In the middle of the bar it belongs to a tab, and with another name to something else."""
+    computer, desktop = Computer(), Screen(button(label, box=(left, 4, 40, 30)))
+    user = user_with(home, desktop, {**act({"do": "click", "what": label, "id": 1}), "status": "done"}, computer=computer, answer=False)
+    user.say(goal)
+    assert (computer.did == [(WINDOW.title, "close")], bool(asked(user))) == (did, asks) and not desktop.sent
+
+
+@pytest.mark.parametrize("titles, goal, closed", [
+    (["Mail", "Calculator"], "calculator band karo", "Calculator"), (["Mail", "bill - Notepad"], "नोटपैड बंद कर दीजिए", "bill - Notepad"),
+    (["Calculator", "Mail"], "close the calculator", "Calculator"), (["Mail"], "calculator band karo", None), (["a - Notepad", "b - Notepad"], "notepad band karo", "a - Notepad"),
+    (["Mail", "a - Notepad", "b - Notepad"], "notepad band karo", None),
+    (["Calculator - Google Chrome"], "calculator band karo", None), (["News - Google Chrome"], "chrome band karo", None), (["Mail", "Calculator"], "gaana band karo", None),
+    (["Mail", "Calculator"], "calculator band mat karo", None), (["Mail", "Calculator"], "window band karo", None)])
+def test_a_program_closes_by_its_name_without_the_model(home, titles, goal, closed):
+    """With two of them the one in front is meant. If none is, in a browser, or for anything that is no program, the model finds out."""
+    computer, desktop = Computer(), Screen(FIELD)
+    desktop.windows = lambda: [replace(WINDOW, title=title, identity=(n, n, "1")) for n, title in enumerate(titles, 1)]
+    user = user_with(home, desktop, {"status": "cannot", "say": "Nahi mila."}, computer=computer)
+    user.c.pilot._app = {"calculator": "Calculator", "notepad": "Notepad", "नोटपैड": "Notepad", "chrome": "Google Chrome"}.get
+    user.say(goal)
+    assert computer.did == ([(closed, "close")] if closed else []) and bool(user.c.brain.sent) is not bool(closed) and not asked(user)
+    assert user.c.pilot.whole(goal) is (goal.split()[0] not in {"gaana", "window"} and "mat" not in goal)
+
+
+def test_a_program_that_asks_before_it_closes_goes_on_with_the_model(home):
+    computer, desktop = Computer("still_open"), Screen(FIELD)
+    user = user_with(home, desktop, {"status": "ask", "say": "Save karna hai?"}, computer=computer)
+    user.c.pilot._app = lambda name: WINDOW.title
+    assert user.say("calculator band karo")[-1] == "Save karna hai?" and computer.did == [(WINDOW.title, "close")]
+    assert "still open" in user.c.brain.sent[0]["so_far"][0]["result"]
 
 
 def test_time_and_battery_go_out_only_when_asked_for(home):
