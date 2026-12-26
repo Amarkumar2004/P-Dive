@@ -4,7 +4,7 @@
 
 **Say or type what you want, and P-Dive does it on your Windows PC.** It looks at the screen, moves its own cursor, clicks, types and checks the result. It listens, works and writes. It does not talk back.
 
-### [Download P-Dive-Setup.exe](https://github.com/Amarkumar2004/P-Dive/releases/latest/download/P-Dive-Setup.exe)
+### [Download P-Dive-Setup.exe](https://github.com/Amarkumar2004/P-Dive/raw/download/P-Dive-Setup.exe)
 
 Windows 10 or 11, 64-bit. Install it, paste your own API key, and start.
 
@@ -41,8 +41,8 @@ Any language works: "YouTube par gaana chalao", "Abre el Bloc de notas". Hindi, 
 
 ## Install
 
-1. Download [P-Dive-Setup.exe](https://github.com/Amarkumar2004/P-Dive/releases/latest/download/P-Dive-Setup.exe) and open it. All versions are under [Releases](https://github.com/Amarkumar2004/P-Dive/releases). Windows 10 or 11, 64-bit, 300 MB, no administrator rights.
-2. The file is not signed, so Windows SmartScreen warns about an unknown publisher. Compare the file with the published `.sha256` before you continue:
+1. Download [P-Dive-Setup.exe](https://github.com/Amarkumar2004/P-Dive/raw/download/P-Dive-Setup.exe) (97 MB) and open it. Windows 10 or 11, 64-bit, 300 MB, no administrator rights.
+2. The file is not signed, so Windows SmartScreen warns about an unknown publisher. Compare the file with the published [.sha256](https://github.com/Amarkumar2004/P-Dive/blob/download/P-Dive-Setup.exe.sha256) before you continue:
    ```powershell
    Get-FileHash .\P-Dive-Setup.exe -Algorithm SHA256
    ```

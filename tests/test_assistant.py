@@ -278,8 +278,11 @@ def test_the_setup_packs_all_of_the_libraries_and_nothing_private():
     assert not [n for n in names if n.endswith((".dpapi", ".pyc")) or "/pytest/" in n or "/pip/" in n]
     packages = ROOT/".venv/Lib/site-packages"
     for package in ("anyio", "google/genai", "pydantic", "websockets", "numpy", "PIL", "mss"):
-        missing = [p for p in (packages/package).rglob("*.py") if f"python/Lib/site-packages/{p.relative_to(packages).as_posix()}" not in names]
+        missing = [p for p in (packages/package).rglob("*.py") if f"python/Lib/site-packages/{p.relative_to(packages).as_posix()}" not in names
+                   and "tests" not in p.parts]
         assert not missing, (package, missing[:3])
+    assert "python/Lib/site-packages/onnxruntime/capi/onnxruntime_pybind11_state.pyd" in names
+    assert not [n for n in names if "/tests/" in n]
     for script in ("tkinter/__init__.py", "asyncio/__init__.py", "wave.py"):
         assert f"python/Lib/{script}" in names
 

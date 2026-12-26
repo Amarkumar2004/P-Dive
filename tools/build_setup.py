@@ -19,8 +19,10 @@ CSC = Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 OURS = ("core", "desktop", "engines", "providers", "config")
 HELPERS = (".runtime/pdive-control/PDiveControl.exe", ".runtime/pdive-shell/ShellReader.exe")
 SKIP_LIB = {"site-packages", "test", "idlelib", "ensurepip", "lib2to3", "turtledemo", "distutils", "pydoc_data", "msilib", "venv"}
+# Parts of libraries that P-Dive never loads. Without them the setup stays below the 100 MiB GitHub allows for a file.
+UNUSED = {"onnxruntime": {"transformers", "tools", "quantization"}}
 SKIP_PACKAGES = re.compile(r"(pip|setuptools|uv|pytest|_pytest|pluggy|iniconfig|pygments|pkg_resources|_distutils_hack)([-.].*)?|.*\.pth|py\.py", re.I)
-SKIP_FILES = re.compile(r"\.(pyc|pdb|log|new)$|^opencv_videoio_ffmpeg|^_test.*\.pyd$|^reference-settings\.json$", re.I)
+SKIP_FILES = re.compile(r"\.(pyc|pdb|log|new)$|^opencv_videoio_ffmpeg|^_test.*\.pyd$|^_avif\..*\.pyd$|^reference-settings\.json$", re.I)
 PRIVATE = re.compile(r"(^|/)(storage|references|\.env[^/]*|\.cache|tests|[^/]*\.dpapi)(/|$)", re.I)
 # Only what is packed may be imported, whatever else is installed or set on that PC.
 PATHS = "Lib\nDLLs\nLib\\site-packages\n..\n"
@@ -28,7 +30,7 @@ PATHS = "Lib\nDLLs\nLib\\site-packages\n..\n"
 
 def files(folder, to, skip=frozenset()):
     for here, folders, names in os.walk(folder):
-        folders[:] = [f for f in folders if f != "__pycache__" and not (Path(here) == folder and f in skip)]
+        folders[:] = [f for f in folders if f not in {"__pycache__", "tests"} and not (Path(here) == folder and f in skip)]
         for name in names:
             path = Path(here)/name
             if not SKIP_FILES.search(name):
@@ -47,7 +49,7 @@ def content():
     for path in (ROOT/".venv/Lib/site-packages").iterdir():
         if path.name == "__pycache__" or SKIP_PACKAGES.fullmatch(path.name):
             continue
-        yield from files(path, f"{to}/{path.name}") if path.is_dir() else [(path, f"{to}/{path.name}")]
+        yield from files(path, f"{to}/{path.name}", UNUSED.get(path.name, frozenset())) if path.is_dir() else [(path, f"{to}/{path.name}")]
     for name in OURS:
         yield from files(ROOT/name, name)
     for name in HELPERS:
@@ -74,7 +76,7 @@ def main():
     if bad:
         raise SystemExit(f"Private files would be packed: {bad[:5]}")
     later = time.localtime(time.time() + 60)[:6]        # helpers must be newer than their sources, or they are built again
-    with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as out:
+    with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
         out.writestr("python/python311._pth", PATHS)
         for path, name in chosen:
             if name in HELPERS:
