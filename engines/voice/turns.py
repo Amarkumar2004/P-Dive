@@ -20,7 +20,7 @@ Is it an order or a question for the PC, in whatever language? Talk with other p
 Reply with one word, YES or NO."""
 
 
-def sentences(chunks):
+def sentences(chunks, pause=PAUSE):
     """Cut 16 kHz, 16-bit sound into sentences. Yields (state, value): ("level", peak) for each piece, ("said", pcm) at the end of one."""
     before, ear, said = deque(maxlen=4), Voice(), []
     voice = quiet = 0.0
@@ -35,7 +35,7 @@ def sentences(chunks):
             before.clear()
         said.append(chunk)
         voice, quiet = voice + long*loud, 0.0 if loud else quiet + long
-        if quiet >= PAUSE or sum(map(len, said)) > LONGEST*32000:
+        if quiet >= pause or sum(map(len, said)) > LONGEST*32000:
             if voice >= LEAST:
                 yield "said", b"".join(said)
             said = []
@@ -43,6 +43,8 @@ def sentences(chunks):
 
 class Turns:
     """hooks: start(text), answer(yes, words, began), stop(), partial(text), level(value), hearing(name), quiet_mic(), limited(), ready(), ended(code)."""
+    BY_NAME = True                          # words that hold the pet's name are meant for P-Dive
+
     def __init__(self, provider, stop, hooks, mic="", helper=Helper, clock=time.monotonic, working=lambda: False, known=lambda: (),
                  asking=lambda: None, hints=(), **_):
         self._provider, self._stop, self._hooks, self._mic, self._helper, self._clock = provider, stop, hooks, mic, helper, clock

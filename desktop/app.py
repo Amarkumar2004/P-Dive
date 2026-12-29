@@ -12,6 +12,8 @@ from core import __version__, keystore, messages
 from core.contracts import RequestError
 from core.services import GEMINI, SERVICES, detect, service
 from desktop.controller import Controller
+from desktop import adopt
+from desktop.pets import Pet
 from desktop.pill import ACTIVE, STATES as PILL_STATES, Pill
 from desktop import ui
 from desktop.ui import BG, FONT, INK, MUTED, PANEL, SOFT, STRONG, WARN, Chat, Chip, Field, Orb, Switch, px
@@ -29,6 +31,8 @@ AUTO = "Window: Auto detect"
 WISHES = keystore.PATH.with_name("wishes.txt")       # storage is never committed
 LATER = keystore.PATH.with_name("later.json")         # work and reminders for a set time
 TASKS = keystore.PATH.with_name("tasks.json")         # work the user gave a name
+PET = keystore.PATH.with_name("pet.json")             # which pet, and its name. How the name sounds lies beside it
+NAP = 60                                              # seconds without a word until a session opened by the name is closed
 SPEAKS = keystore.PATH.with_name("language.txt")      # what the user chose to speak
 AGREED = keystore.PATH.with_name("agreed.txt")       # the text the user said yes to, as a hash. Gone when the AI is switched off
 EXAMPLES = "Play a song on YouTube", "What is on my screen?", "Open Notepad"
@@ -64,12 +68,17 @@ def check_key(saved):
 class App:
     def __init__(self, root, *, desktop=None, voice=None, hotkey=Hotkey, log=lambda code, ms, spent=None: None, connect=connect,
                  consent=lambda text: messagebox.askokcancel("P-Dive", text),
-                 save_key=keystore.save, check_key=check_key, remove_key=keystore.remove, who=who, wishes=WISHES, agreed=None, speaks=None, **controller):
+                 save_key=keystore.save, check_key=check_key, remove_key=keystore.remove, who=who, wishes=WISHES, agreed=None, speaks=None, pet=None, **controller):
         self._connect, self._consent, self._save_key, self.key_page = connect, consent, save_key, None
         self._remove_key = remove_key
         self._check_key, self._who, self.service, self._speaks = check_key, who, who(), speaks
         self._wishes, self._shrunk, self._agreed, self._refused, self._state = wishes, False, agreed, False, "idle"
         self.root, self.events, self.windows = root, queue.Queue(), []
+        self._pet_path, self.home, self.pet, self.adopting = pet, pet and adopt.load(pet), None, None
+        self._sayings = self._wake = None   # how the name sounds, and what listens for it now
+        self._hushed, self._by_name, self._talked_at, self._deaf_until = False, False, 0.0, 0.0
+        self.pet_on, self.pet_wakes = (tk.BooleanVar(value=bool(self.home and getattr(self.home, n))) for n in ("on", "wake"))
+        self.pet_text, self.wake_text, self.start_hint = tk.StringVar(), tk.StringVar(), tk.StringVar()
         root.title("P-Dive")
         root.geometry(f"{px(root, 500)}x{px(root, 690)}")
         root.minsize(px(root, 460), px(root, 640))
@@ -83,7 +92,7 @@ class App:
         self.controller.screen = self._watch_screen
         self.controller.keep_wishes = self._keep_wishes
         self.controller.wishes = wishes.read_text(encoding="utf-8")[:1000] if wishes.exists() else ""
-        self.hotkey = hotkey(self.controller.halt, lambda: self.events.put(("open", None)))
+        self.hotkey = hotkey(self._halt_all, lambda: self.events.put(("open", None)))
         self._esc = EscTwice(self.controller.halt_goal_only, lambda: self.controller.piloting,
                              lambda: time.monotonic() < self.controller.pilot.own_esc)
         self.overlay = Overlay(root)
@@ -101,6 +110,12 @@ class App:
         self.pill = Pill(root, on_send=self.send, on_mic=self.mic, on_stop=self.stop_work, on_answer=self.answer,
                          on_full=self.full, on_close=self.leave)
         root.bind("<Escape>", lambda _: self.halt())
+        for event in ("<Unmap>", "<Map>"):
+            root.bind(event, self._minimized, add="+")
+        self._pet_names()
+        if self.home:
+            self._load_sayings()
+            self._show_pet()
         root.protocol("WM_DELETE_WINDOW", self.close)
         if not self.hotkey.armed:
             self.write(messages.result("no_stop", "en"), WARN)
@@ -164,25 +179,42 @@ class App:
 
     def _build_settings(self, row, button):
         root = self.root
+        view = tk.Canvas(self._settings, bg=BG, highlightthickness=0, bd=0)
+        bar = ttk.Scrollbar(self._settings, command=view.yview, style="P.Vertical.TScrollbar")
+        view.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        view.pack(side="left", fill="both", expand=True)
+        page = tk.Frame(view, bg=BG)
+        inside = view.create_window(0, 0, anchor="nw", window=page)
+        view.bind("<Configure>", lambda e: view.itemconfigure(inside, width=e.width))
+        page.bind("<Configure>", lambda _: view.configure(scrollregion=view.bbox("all")))
+        self._settings.bind("<Enter>", lambda _: root.bind_all("<MouseWheel>", lambda e: view.yview_scroll(-e.delta//60, "units")
+                                                               if page.winfo_height() > view.winfo_height() else None))
+        self._settings.bind("<Leave>", lambda _: root.unbind_all("<MouseWheel>"))
 
         def card(title):
-            tk.Label(self._settings, text=title, bg=BG, fg=MUTED, anchor="w", font=(FONT, 9, "bold")).pack(fill="x", pady=(px(root, 5), px(root, 3)))
-            box = tk.Frame(self._settings, bg=PANEL, padx=px(root, 12), pady=px(root, 5))
+            tk.Label(page, text=title, bg=BG, fg=MUTED, anchor="w", font=(FONT, 9, "bold")).pack(fill="x", pady=(px(root, 5), px(root, 3)))
+            box = tk.Frame(page, bg=PANEL, padx=px(root, 12), pady=px(root, 5))
             box.pack(fill="x")
             return box
 
         def check(box, text, variable, command, hint=""):
             line = row(box, pady=px(root, 1))
             Switch(line, variable, command).pack(side="right")
-            tk.Label(line, text=text, bg=PANEL, fg=INK, anchor="w", font=(FONT, 10)).pack(side="left")
-            tk.Label(line, text=hint, bg=PANEL, fg=MUTED, anchor="w", font=(FONT, 8)).pack(side="left", padx=px(root, 8))
+            tk.Label(line, bg=PANEL, fg=INK, anchor="w", font=(FONT, 10), **{"textvariable" if isinstance(text, tk.Variable) else "text": text}).pack(side="left")
+            tk.Label(line, **{"textvariable" if isinstance(hint, tk.Variable) else "text": hint}, bg=PANEL, fg=MUTED, anchor="w", font=(FONT, 8)).pack(side="left", padx=px(root, 8))
             return line
 
+        if self._pet_path:
+            friend = card("PET")
+            check(friend, self.pet_text, self.pet_on, self.toggle_pet)
+            check(friend, self.wake_text, self.pet_wakes, self.toggle_pet, "heard on this PC only")
+            button(row(friend, pady=px(root, 4)), "Choose pet and name", self.adopt)
         work = card("CONTROL")
         check(work, "Allow PC control", self.allow, self.toggle)
         check(work, "Confirm only risky actions", self.risky_only, self.toggle)
         check(work, "Slow mode", self.slow, self.toggle)
-        check(work, "Start with Windows", self.at_start, self.toggle_start, "microphone stays off")
+        check(work, "Start with Windows", self.at_start, self.toggle_start, self.start_hint)
         self.combo = ttk.Combobox(work, state="readonly", values=[AUTO], font=(FONT, 10), postcommand=self.find)
         self.combo.current(0)
         self.combo.pack(fill="x", pady=px(root, 4))
@@ -238,6 +270,7 @@ class App:
                 self.clear()
             self.write("> " + text, STRONG)
             self.pill.heard(text)
+            self._speak_up()
             self.wake()
             self.controller.submit(text, **how)
 
@@ -311,7 +344,7 @@ class App:
 
     def mic(self):
         """The round button: listen, or stop listening."""
-        self._refused = False
+        self._refused = self._hushed = self._by_name = False
         self.flip_talk()
 
     def stop_work(self):
@@ -328,7 +361,17 @@ class App:
         if self.controller.live:
             self.flip_talk()
 
+    def _halt_all(self):
+        """From the hotkey thread. After it nothing listens, not even for the name, until the user comes back."""
+        self.controller.halt()
+        self.events.put(("hushed", None))
+
+    def _on_hushed(self, _):
+        self._hushed = True
+        self._ears()
+
     def halt(self):
+        self._on_hushed(None)
         self.controller.halt()
         self.clear()
         self.status.set("Stopped")
@@ -450,13 +493,220 @@ class App:
 
     def small(self):
         self.root.iconify()
-        self.pill.show()
+        if not self._has_pet():
+            self.pill.show()
+        elif not self.pill.shown:
+            self.pill.say(self._how_to_call())
+            self._speak_up(True)
 
     def full(self):
         """The big window, with the conversation and the settings."""
         self.pill.hide()
         self.root.deiconify()
         self.root.lift()
+
+    def _minimized(self, event):
+        """The minimize button of Windows leads to the bar too, and the taskbar leads back."""
+        if event.widget is not self.root or self._has_pet():
+            return
+        if self.root.state() == "iconic" and not self.pill.shown:
+            self.pill.show(focus=False)
+        elif self.root.state() == "normal" and self.pill.shown:
+            self.pill.hide()
+
+    # The pet
+
+    def _has_pet(self):
+        return self.pet is not None and self.pet.shown
+
+    def _open_bar(self, focus=True):
+        """The bar, or above the pet when there is one: whole if the user wants to type, otherwise only its words."""
+        if self._has_pet():
+            self.pill.show(focus=focus, bubble=not focus and not (self.pill.shown and not self.pill.bubble), over=self.pet.box())
+        else:
+            self.pill.show(focus=focus)
+
+    def _speak_up(self, sure=False):
+        """The pet says what the bar holds, unless the big window shows it already."""
+        if self._has_pet() and not self.pill.shown and (sure or self.root.state() != "normal"):
+            self._open_bar(focus=False)
+
+    def _how_to_call(self):
+        name = self.home.name
+        return f"I am {name}. Say \"Hey {name}\", or click me." if self._sayings and self.home.wake and not self._hushed else f"I am {name}. Click me when you need me."
+
+    def _pet_names(self):
+        name = self.home.name if self.home else adopt.NAME
+        self.controller.called = self.home.name if self.home else ""
+        self.pet_text.set(f"Show {name}" if self.home else "Show a pet")
+        self.wake_text.set(f"Listen for \"Hey {name}\"")
+        listens = self.home and self.home.on and self.home.wake and self._sayings
+        self.start_hint.set("listens for its name only" if listens else "microphone stays off")
+
+    def _load_sayings(self):
+        from engines.voice import wake
+        self._sayings = wake.load(self._pet_path.with_name("pet-voice.npz"))
+        self._pet_names()
+
+    def _show_pet(self):
+        if self.pet is None:
+            self.pet = Pet(self.root, self.home.kind, on_click=self._pet_clicked, on_double=self.full, on_menu=self._pet_menu,
+                           on_moved=self._pet_moved, at=self.home.x)
+        self.pet.become(self.home.kind)
+        if not self.home.on:
+            self.pill.hide()
+            self.pet.hide()
+            return
+        self.pet.show()
+
+    def _keep_home(self):
+        if not adopt.save(self.home, self._pet_path):
+            self.write("This setting could not be saved.", WARN)
+
+    def toggle_pet(self):
+        if self.home is None or self.pet_wakes.get() and not self._sayings and not self.home.wake:
+            self.pet_on.set(bool(self.home and self.home.on))
+            self.pet_wakes.set(False)
+            self.adopt()
+            return
+        self.home.on, self.home.wake, self._hushed = self.pet_on.get(), self.pet_wakes.get(), False
+        self._keep_home()
+        self._pet_names()
+        self._show_pet()
+        self._ears()
+
+    def adopt(self, then=lambda: None):
+        """Choose a pet, name it, and teach it the name. The first thing P-Dive asks."""
+        if self.adopting:
+            self.adopting.window.lift()
+            return
+        if self.talk.get():
+            self.flip_talk()
+
+        def lesson(hooks):
+            from engines.voice.wake import Lesson
+            return Lesson(StopSignal(), hooks, mic=self.controller.voice.mic)
+
+        def done(kind, name, sayings):
+            from engines.voice import wake
+            renamed, file = self.home is None or name != self.home.name, self._pet_path.with_name("pet-voice.npz")
+            old = self.home or adopt.Home()
+            try:
+                if sayings:
+                    wake.save(sayings, file)
+                elif renamed:               # it would answer to the old name
+                    file.unlink(missing_ok=True)
+            except OSError:
+                self.write("The voice could not be saved.", WARN)
+            self.home = adopt.Home(kind, name, True, bool(sayings) or old.wake and not renamed, old.x)
+            self._hushed = False
+            self._keep_home()
+            self._load_sayings()
+            self.pet_on.set(True)
+            self.pet_wakes.set(self.home.wake)
+            over()
+            self._show_pet()
+            self.pet.cheer(40)
+            self._ears()
+            self.pill.say(self._how_to_call())
+            self._speak_up(True)
+            then()
+
+        def later():
+            if self.home is None:           # asked once. It stays in the settings
+                self.home = adopt.Home(on=False, wake=False)
+                self._keep_home()
+                self._pet_names()
+            over()
+            then()
+
+        def over():
+            self.adopting = None
+        self.adopting = adopt.Adopt(self.root, self.home, lesson=lesson, done=done, later=later, taught=bool(self._sayings))
+        self._ears()
+
+    def _pet_clicked(self):
+        self._hushed = False
+        if self.pill.shown and not self.pill.bubble:
+            self.pill.hide()
+        else:
+            self._open_bar()
+
+    def _pet_moved(self, x):
+        self.home.x = x
+        self._keep_home()
+        if self.pill.shown:
+            self.pill.show(focus=False, bubble=self.pill.bubble, over=self.pet.box())
+
+    def _pet_menu(self, x, y):
+        menu = tk.Menu(self.root, tearoff=False, font=(FONT, 10))
+        menu.add_command(label="Stop listening" if self.talk.get() else "Talk now", command=self.mic)
+        menu.add_command(label="Open the window", command=self.full)
+        if self._sayings and self.home.wake:
+            menu.add_command(label="Wake up" if self._hushed else "Sleep: do not listen", command=self._pet_sleeps)
+        menu.add_command(label="Choose pet and name", command=self.adopt)
+        menu.add_separator()
+        menu.add_command(label="Hide the pet", command=lambda: (self.pet_on.set(False), self.toggle_pet(), self.root.state() == "normal" or self.pill.show()))
+        menu.tk_popup(x, y)
+
+    def _pet_sleeps(self):
+        if self._hushed:
+            self._hushed = False
+            return
+        if self.talk.get():
+            self.flip_talk()
+        self._on_hushed(None)
+
+    MOVE = {"live": "listen", "listening": "listen", "joining": "think", "thinking": "think", "downloading": "think", "working": "work",
+            "asking": "ask", "paused": "wait", "waiting": "wait"}
+
+    def _ears(self):
+        """Listen for the name only while the pet is there to show it, and nothing else uses the microphone."""
+        wants = (self._has_pet() and self.home.wake and self._sayings and not self._hushed and not self.adopting and not self.talk.get()
+                 and self.controller.live is None and self._state != "listening" and time.monotonic() > self._deaf_until)
+        if wants and self._wake is None:
+            from engines.voice.wake import Wake
+            box = []
+            self._wake = Wake(self._sayings, StopSignal(), {"woken": lambda: self.events.put(("woken", box[0])),
+                                                            "ended": lambda code: self.events.put(("wake_ended", (box[0], code)))},
+                              mic=self.controller.voice.mic)
+            box.append(self._wake)
+            self._wake.start()
+        elif not wants and self._wake:
+            self._wake.close()
+            self._wake = None
+        if self._has_pet():
+            self.pet.act(self.MOVE.get(self._state) or ("idle" if self._wake else "sleep"))
+        if self._by_name and self.talk.get():
+            if self._state != "live":
+                self._talked_at = time.monotonic()
+            elif time.monotonic() - self._talked_at > NAP:
+                self._by_name = False
+                self.flip_talk()
+                self.write(f"LIVE is off. Say \"Hey {self.home.name}\" to go on.", MUTED)
+
+    def _on_wake_ended(self, value):
+        which, code = value
+        if which is self._wake:             # not stopped by us: the microphone is gone. Look again later
+            self._wake = None
+            if code != "stopped":
+                self._deaf_until = time.monotonic() + 20
+
+    def _on_woken(self, which):
+        """Its name was called."""
+        if which is not self._wake or not self._has_pet():
+            return
+        self._wake = None
+        self.pet.cheer(16)
+        if self.service.ears and not self.talk.get():
+            self.mic()
+            self._by_name, self._talked_at = self.talk.get(), time.monotonic()
+        if not self.talk.get():             # this key cannot hear, so the words are typed
+            self._open_bar()
+
+    def _on_finished(self, code):
+        if code == "ok" and self._has_pet():
+            self.pet.cheer()
 
     def forget(self):
         self.controller.pilot.forget()
@@ -732,6 +982,8 @@ class App:
     def close(self):
         self.controller.halt()
         self.controller.talk(False)
+        if self._wake:
+            self._wake.close()
         self.hotkey.close()
         self._esc.close()
         self.overlay.hide()
@@ -752,37 +1004,46 @@ class App:
         if time.monotonic() - self._ticked > 2:
             self._ticked = time.monotonic()
             self.controller.tick(self.agreed())
+        if self.home:
+            self._ears()
         self.root.after(25, self._poll)
 
     def _on_remind(self, text):
-        self.pill.show(focus=False)
         self._on_say("Reminder: " + text)
+        self._open_bar(focus=False)
         winsound.MessageBeep()              # a Windows sound, no voice
 
     def _on_timed(self, text):
-        self.pill.show(focus=False)
         self.write("Scheduled: " + text, MUTED)
         self.send(text)
+        self._open_bar(focus=False)
 
     def _on_say(self, text):
         self.write(text)
         self.pill.say(text)
+        self._speak_up()
 
     def _on_step(self, text):
         self.write("• " + text, MUTED)
         self.pill.say(text)
+        self._speak_up()
 
     def _on_open(self, _):
         """The shortcut opens the bar and listens at once, and the same shortcut closes both."""
-        if self.pill.shown:
+        self._hushed = False
+        if self.pill.shown and not self.pill.bubble:
             self.leave()
             return
-        self.pill.show()
+        self._open_bar()
         if self.controller.live is None and self.agreed() and self.service.ears:
             self.flip_talk()
 
     def _on_spoken(self, text):
-        self.send(text, spoken=True)
+        self._talked_at = time.monotonic()
+        if self.home:
+            text = adopt.without_name(text, self.home.name)
+        if text:                            # only called: it listens already
+            self.send(text, spoken=True)
 
     def _on_added(self, text):
         self.send(text, spoken=True, more=True)
@@ -790,15 +1051,19 @@ class App:
     def _on_heard_live(self, text):
         self.write("You: " + text, STRONG)
         self.pill.heard(text)
+        self._speak_up()
 
     def _on_partial(self, text):
         """Words while they are being spoken."""
+        self._talked_at = time.monotonic()
         self.pill.heard(text)
+        self._speak_up()
         self.status.set(text if len(text) < 60 else "\u2026" + text[-59:])
 
     def _on_said_live(self, text):
         self.write("P-Dive: " + text)
         self.pill.say(text)
+        self._speak_up()
 
     def _on_live_ended(self, code):
         self.talk.set(False)
@@ -828,6 +1093,8 @@ class App:
     def _on_level(self, level):
         self.orb.feed(level)
         self.pill.orb.feed(level)
+        if self.pet:
+            self.pet.feed(level)
 
     def _on_mic(self, name):
         self.find_mics()
@@ -837,7 +1104,7 @@ class App:
         if name == "working" and not self._shrunk and self.root.state() == "normal":
             self._shrunk = True             # once per goal: this window would cover the work
             self.root.iconify()
-            self.pill.show(focus=False)
+            self._open_bar(focus=False)
         elif name == "idle":
             self._shrunk = False
         self._idle() if name == "idle" else self._show(name)
@@ -876,6 +1143,7 @@ class App:
         self.clear()
         self.pill.ask(question)
         if question:
+            self._speak_up()
             text, sensitive = question
             self.write(text, WARN)
             self._button(self.choices, "Yes", lambda: self.answer(True), STRONG)
@@ -889,12 +1157,14 @@ def run(log=lambda code, ms, spent=None: None, check=False):
         root.withdraw()
     else:
         prepare()
-    app = App(root, log=log, agreed=None if check else AGREED, speaks=SPEAKS, tasks=SavedTasks(TASKS), later=Later(LATER))
+    app = App(root, log=log, agreed=None if check else AGREED, speaks=SPEAKS, pet=None if check else PET, tasks=SavedTasks(TASKS), later=Later(LATER))
     if check:
         root.after(300, app.close)
+    elif app.home is None:                  # the first start: a pet, and then the key
+        root.after(400, lambda: app.adopt(then=lambda: keystore.exists() or app.ask_key()))
     elif not keystore.exists():
         root.after(400, app.ask_key)
-    elif app.agreed():                      # everything is set up: only the bar, and the slow import behind it
+    elif app.agreed():                      # everything is set up: only the pet or the bar, and the slow import behind it
         if app.service.live:
             threading.Thread(target=lambda: __import__("google.genai.types"), name="pdive-warm", daemon=True).start()
         root.after(100, app.small)

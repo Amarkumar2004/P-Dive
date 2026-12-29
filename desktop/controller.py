@@ -47,6 +47,7 @@ class Controller:
         self.slow, self.wishes = False, ""  # a calmer pace, and standing wishes sent with every goal
         self.live = None                    # an open session that sees and hears, see engines/voice/live.py
         self.screen = None                  # starts the screen video for it
+        self.called = ""                    # the name of the pet
         self._asking = self._sensitive = self._listening = False
         self._flight = None                 # the job that carries out goals with the AI
         self._orders, self._words = deque(maxlen=9), {}     # what comes after the running goal, and words that were given to it
@@ -193,7 +194,7 @@ class Controller:
                 from engines.voice.live import Live as live
             elif live is None:              # a service without one open session: sentence by sentence
                 from engines.voice.turns import Turns as live
-            mine = []
+            mine, own = [], live is not None and getattr(live, "BY_NAME", False)
 
             def only(run, otherwise=None):
                 return lambda *value: run(*value) if self.live in mine else otherwise
@@ -206,7 +207,7 @@ class Controller:
                 "heard": only(lambda text: self.emit("heard_live", text)), "said": only(lambda text: self.emit("said_live", text)),
                 "hearing": only(self._hearing), "partial": only(lambda text: self.emit("partial", text)), "level": only(lambda level: self.emit("level", level)),
                 "ended": lambda code: self._live_ended(mine[0], code)}, self.voice.mic,
-                known=lambda: tuple(self.pilot.tasks.all), screen=self.screen, speak=lambda: self.speak_replies, working=lambda: self.piloting,
+                known=lambda: (*self.pilot.tasks.all, *([self.called] if own and self.called else [])), screen=self.screen, speak=lambda: self.speak_replies, working=lambda: self.piloting,
                 asking=lambda: self._question if self._asking else None, hints=self.hints, alone=lambda text: self.pilot.whole(text),
                 waiting=lambda: self.waiting))
             self.live = mine[0]
@@ -321,6 +322,7 @@ class Controller:
                 say = messages.result(code, order.language)
                 self.emit("say", say)
             language, order = order.language, self._next(job)
+            self.emit("finished", code)
             if not order:
                 self.emit("state", "idle")
             self._log(code if code in AUDITED | {"ok"} | set(messages.GEMINI) else "failed", (time.monotonic() - started)*1000, self.pilot.spent)

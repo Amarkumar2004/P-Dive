@@ -46,7 +46,7 @@ Any language works: "YouTube par gaana chalao", "Abre el Bloc de notas". Hindi, 
    ```powershell
    Get-FileHash .\P-Dive-Setup.exe -Algorithm SHA256
    ```
-3. Open P-Dive, press **Paste API key**, paste your key and press **Save**. It is kept encrypted on your PC only.
+3. Open P-Dive, choose a [pet](#your-pet) or press **Not now**, then press **Paste API key**, paste your key and press **Save**. It is kept encrypted on your PC only.
 4. Speak or type what you want done.
 
 ## API keys
@@ -73,6 +73,20 @@ Paste a key and press **Save**. P-Dive recognizes most keys by their form, asks 
 | Ctrl+Alt+X | Stop everything, also listening |
 | Your mouse or keyboard | P-Dive pauses until your hands rest |
 | Another order while it works | It is done right after the running task. "No, write Ravi" corrects the running one |
+
+### Your pet
+
+A puppy, kitten, bunny, fox, panda or penguin sits above the taskbar. Give it a name and say "Hey Cherry", or whatever it is called, five times. From then on it wakes up when you call it.
+
+| The pet | Means |
+| --- | --- |
+| sleeps | The microphone is off. Click it to wake it |
+| sits and looks around | It listens for its name only, on this PC |
+| pricks up its ears, blue waves | LIVE is on: it hears your order |
+| types on a laptop | It works. Clicks go through it |
+| shows a question mark | It needs a yes or no |
+
+Click it for the bar, double-click for the window, right-click for more, or drag it along the taskbar. A minute without a word ends LIVE again if its name started it. Names that rhyme with its own, such as "Hey Jerry", can wake it too. The recognition was tried with two computer-made voices, not yet with people.
 
 P-Dive asks before risky steps such as sending, deleting, paying, installing and signing in. Say "yes" or press the button. It does not type into password fields or terminals.
 
@@ -148,6 +162,8 @@ P-Dive/
 
 | To change ... | Look at |
 | --- | --- |
+| The pets and their first page | `desktop/pets.py`, `desktop/adopt.py` |
+| How a pet knows its name | `engines/voice/wake.py` |
 | The windows and buttons | `desktop/app.py`, `desktop/pill.py`, `desktop/ui.py` |
 | How a task runs from start to end | `desktop/controller.py`, `engines/orchestrator/pilot.py` |
 | What the AI is told and what it may answer | `engines/planner/brain.py` |

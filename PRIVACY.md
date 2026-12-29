@@ -11,6 +11,8 @@ P-Dive has no server, no account and no telemetry. Data goes from your PC straig
 | LIVE with a Gemini key | Your **whole screen**, at most once a second, and everything the microphone hears |
 | Listening with an OpenAI, Groq or Mistral key | Each sentence the microphone hears. Silence stays on the PC |
 
+**The pet and its name:** if you taught your pet its name, the microphone stays open while the pet is awake. That sound is compared on your PC only and dropped at once. Nothing is sent until the name was heard and LIVE starts. Something that sounds alike can start it too. Ctrl+Alt+X, **Sleep** in the pet's menu or the settings end the listening.
+
 What the service does with this data depends on its terms. On free plans it may be used to improve its products.
 
 Password fields are painted black. Windows that look like banking, payment, password or private browsing are left out or painted black. That goes by their title only and **can miss one**, so keep private things closed.
@@ -20,6 +22,7 @@ Password fields are painted black. Windows that look like banking, payment, pass
 Everything is in the `storage` folder beside the program:
 
 - `key.dpapi`: your API key, encrypted by Windows (DPAPI) for your Windows account. Another Windows user or another PC cannot read it. A harmful program that runs under your own account could.
+- `pet.json` and `pet-voice.npz`: your pet, and the outline of the five times you said its name. It cannot be played as sound, but it does describe your voice.
 - `wishes.txt`, saved tasks and work for later.
 - `logs`: kind of operation, result code, time and duration. No text, names, pictures, sound or keys.
 

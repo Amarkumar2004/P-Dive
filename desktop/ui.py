@@ -170,11 +170,35 @@ class Orb(tk.Canvas):
             self._draw([min(1, v*1.8) for v in self._levels])
 
 
+def paint(window, image, x, y):
+    """Show a picture with soft edges as the whole window, at this place. Where it is empty, clicks go through."""
+    user, gdi = ctypes.windll.user32, ctypes.windll.gdi32
+    for call in (user.GetAncestor, gdi.CreateCompatibleDC, gdi.CreateDIBSection, gdi.SelectObject):
+        call.restype = ctypes.c_void_p
+    handle = ctypes.c_void_p(user.GetAncestor(ctypes.c_void_p(window.winfo_id()), 2) or window.winfo_id())
+    r, g, b, a = image.split()
+    r, g, b = (ImageChops.multiply(c, a) for c in (r, g, b))
+    pixels = Image.merge("RGBA", (b, g, r, a)).tobytes()
+    wide, high = image.size
+    header = (ctypes.c_uint32*10)(40, wide, (-high) & 0xffffffff, 1 | 32 << 16)
+    bits, memory = ctypes.c_void_p(), ctypes.c_void_p(gdi.CreateCompatibleDC(None))
+    bitmap = ctypes.c_void_p(gdi.CreateDIBSection(memory, header, 0, ctypes.byref(bits), None, 0))
+    ctypes.memmove(bits, pixels, len(pixels))
+    old = ctypes.c_void_p(gdi.SelectObject(memory, bitmap))
+    at, size, zero = wintypes.POINT(x, y), wintypes.SIZE(wide, high), wintypes.POINT(0, 0)
+    blend = (ctypes.c_ubyte*4)(0, 0, 255, 1)
+    user.UpdateLayeredWindow(handle, None, ctypes.byref(at), ctypes.byref(size), memory, ctypes.byref(zero), 0, blend, 2)
+    gdi.SelectObject(memory, old)
+    gdi.DeleteObject(bitmap)
+    gdi.DeleteDC(memory)
+
+
 class Backdrop:
     """A soft shadow and smooth round corners behind a window without a frame. Tk alone can only cut them jagged."""
     MARGIN = 22
 
     def __init__(self, owner, radius):
+        self.tail = None                    # where the point of a speech bubble is, from the left
         from engines.overlay import style
         self.owner, self.radius, self.margin, self._size = owner, px(owner, radius), px(owner, self.MARGIN), None
         self.window = tk.Toplevel(owner)
@@ -196,6 +220,11 @@ class Backdrop:
         ImageDraw.Draw(shape).rounded_rectangle((m*2, m*2, (m+w)*2-1, (m+h)*2-1), radius*2, fill=255)
         inside = Image.new("L", shape.size)
         ImageDraw.Draw(inside).rounded_rectangle((m*2+2, m*2+2, (m+w)*2-3, (m+h)*2-3), radius*2-2, fill=255)
+        if self.tail is not None:
+            x, half = min(max(self.tail, radius + m//2), w - radius - m//2) + m, m//2
+            for layer, less in ((shape, 0), (inside, 2)):
+                ImageDraw.Draw(layer).polygon([((x-half)*2 + less, (m+h)*2 - 4 - less), ((x+half)*2 - less, (m+h)*2 - 4 - less),
+                                               (x*2, (m+h+half)*2 - 2*less)], fill=255)
         size = (w+2*m, h+2*m)
         shape, inside = (x.resize(size, Image.Resampling.LANCZOS) for x in (shape, inside))
         shadow = ImageChops.offset(shape, 0, m//4).filter(ImageFilter.GaussianBlur(m/3)).point(lambda v: v*30//100)
@@ -207,28 +236,13 @@ class Backdrop:
 
     def place(self, x, y, w, h):
         user, gdi = ctypes.windll.user32, ctypes.windll.gdi32
-        for call in (user.GetDC, gdi.CreateCompatibleDC, gdi.CreateDIBSection, gdi.SelectObject, gdi.CreateRoundRectRgn):
-            call.restype = ctypes.c_void_p
+        gdi.CreateRoundRectRgn.restype = ctypes.c_void_p
         back, front, m = self._handle(self.window), self._handle(self.owner), self.margin
-        if self._size != (w, h):
-            self._size = w, h
-            r, g, b, a = self._picture(w, h).split()
-            r, g, b = (ImageChops.multiply(c, a) for c in (r, g, b))
-            pixels = Image.merge("RGBA", (b, g, r, a)).tobytes()
-            wide, high = w+2*m, h+2*m
-            header = (ctypes.c_uint32*10)(40, wide, (-high) & 0xffffffff, 1 | 32 << 16)
-            bits, memory = ctypes.c_void_p(), ctypes.c_void_p(gdi.CreateCompatibleDC(None))
-            bitmap = ctypes.c_void_p(gdi.CreateDIBSection(memory, header, 0, ctypes.byref(bits), None, 0))
-            ctypes.memmove(bits, pixels, len(pixels))
-            old = ctypes.c_void_p(gdi.SelectObject(memory, bitmap))
+        if self._size != (w, h, self.tail):
+            self._size = w, h, self.tail
             self.window.deiconify()
             self._style()
-            at, size, zero = wintypes.POINT(x-m, y-m), wintypes.SIZE(wide, high), wintypes.POINT(0, 0)
-            blend = (ctypes.c_ubyte*4)(0, 0, 255, 1)
-            user.UpdateLayeredWindow(back, None, ctypes.byref(at), ctypes.byref(size), memory, ctypes.byref(zero), 0, blend, 2)
-            gdi.SelectObject(memory, old)
-            gdi.DeleteObject(bitmap)
-            gdi.DeleteDC(memory)
+            paint(self.window, self._picture(w, h), x-m, y-m)
             # The window itself ends just inside the drawn edge, so its jagged corners fall on the same colour.
             region = ctypes.c_void_p(gdi.CreateRoundRectRgn(2, 2, w-1, h-1, self.radius*2-4, self.radius*2-4))
             user.SetWindowRgn(front, region, True)
