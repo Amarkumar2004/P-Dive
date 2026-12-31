@@ -10,9 +10,9 @@ Windows 10 or 11, 64-bit. Install it, paste your own API key, and start.
 
 You bring your own API key. There is no P-Dive account and no P-Dive server.
 
-[![Cherry the puppy hears an order, opens Notepad and writes a shopping list](docs/images/demo.gif)](docs/images/demo.mp4)
+[![60 second film: choose a pet, teach it its name, and it does what you say](docs/images/demo.gif)](docs/images/demo.mp4)
 
-**[Watch the 60 second film](docs/images/demo.mp4)** (no sound). It is an animation. The real speed depends on your AI service.
+This 60 second film is an animation, without sound. The real speed depends on your AI service. [Sharper version (MP4)](docs/images/demo.mp4)
 
 > Early version. It can make mistakes. Watch it while it works, and keep private things closed.
 

@@ -1,9 +1,9 @@
 """Draw the film of the README: 60 seconds about P-Dive, with the same pets as in the program. It is an animation, not a recording.
 
-Writes docs/images/demo.mp4 (all of it, no sound), docs/images/demo.gif (the part with the order) and docs/images/pets.png.
+Writes docs/images/demo.mp4 (all of it, no sound), docs/images/demo.gif (the same, for the README) and docs/images/pets.png.
 usage: .venv/Scripts/python.exe tools/make_demo.py            everything
        .venv/Scripts/python.exe tools/make_demo.py 12.5 out.png     only the picture at that second
-       .venv/Scripts/python.exe tools/make_demo.py gif              only the short animation
+       .venv/Scripts/python.exe tools/make_demo.py gif              only the GIF
 """
 from functools import lru_cache
 import math
@@ -23,7 +23,6 @@ from desktop.pets import COATS, MOVES, PETS, WEARS, picture  # noqa: E402
 OUT = ROOT/"docs/images"
 W, H, FPS, LONG = 1280, 720, 30, 60
 INK, SNOW, MUTED, LINE = "#141414", "#fafafa", "#7b7b82", "#dcdce0"
-GIF = 28.0, 48.5                                # this part of the film
 FLOOR = 672                                     # the upper edge of the drawn taskbar
 
 
@@ -307,7 +306,7 @@ $from = Wait-For ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:FILM_
 $folder = Wait-For ([Windows.Storage.StorageFolder]::GetFolderFromPathAsync((Split-Path $env:FILM_TO))) ([Windows.Storage.StorageFolder])
 $to = Wait-For ($folder.CreateFileAsync((Split-Path $env:FILM_TO -Leaf), 'ReplaceExisting')) ([Windows.Storage.StorageFile])
 $profile = [Windows.Media.MediaProperties.MediaEncodingProfile]::CreateMp4('HD720p')
-$profile.Video.Bitrate = 1000000
+$profile.Video.Bitrate = 500000
 $profile.Audio = $null
 $ready = Wait-For ([Windows.Media.Transcoding.MediaTranscoder]::new().PrepareFileTranscodeAsync($from, $to, $profile)) ([Windows.Media.Transcoding.PrepareTranscodeResult])
 if (-not $ready.CanTranscode) { throw $ready.FailureReason }
@@ -345,17 +344,24 @@ def _small(at):
     return frame(at).resize((720, 405), Image.Resampling.LANCZOS)
 
 
-def short(pool):
-    path, step = OUT/"demo.gif", .1
-    begin, end = GIF
-    images = pool.map(_small, [begin + n*step for n in range(round((end-begin)/step))], 10)
-    sample = Image.new("RGB", (720, 405 + 480*4))       # mostly the pet, or the wide background takes all of the colours
-    sample.paste(images[len(images)*3//4], (0, 0))
-    for n, at in enumerate((.12, .3, .6, .82)):
-        sample.paste(images[int(at*len(images))].crop((560, 250, 720, 390)).resize((720, 480), Image.Resampling.NEAREST), (0, 405 + 480*n))
-    colors = sample.quantize(256, Image.Quantize.MEDIANCUT)
-    images = [i.quantize(palette=colors, dither=Image.Dither.NONE) for i in images]
-    images[0].save(path, save_all=True, append_images=images[1:], duration=round(step*1000), loop=0, optimize=False, disposal=1)
+def palette(images):
+    """256 colours for these pictures. Small things count too, or the wide background takes all of the colours."""
+    import numpy as np
+    dots = np.concatenate([np.asarray(i).reshape(-1, 3) for i in images]) & 0xFC
+    colors, count = np.unique(dots, axis=0, return_counts=True)
+    dots = np.repeat(colors, np.ceil(count**.5).astype(int), axis=0)
+    return Image.fromarray(dots[None].astype("uint8")).quantize(256, Image.Quantize.MEDIANCUT)
+
+
+def moving(pool):
+    """The same film as a GIF, because GitHub plays that inside the README. Every scene has its own colours."""
+    path, rate = OUT/"demo.gif", 10
+    images, done = pool.map(_small, [n/rate for n in range(LONG*rate)], 10), []
+    starts = [round(start*rate) for start, _ in SCENES] + [LONG*rate]
+    for begin, end in zip(starts, starts[1:]):
+        colors = palette(images[begin+4:end:12])
+        done += [i.quantize(palette=colors, dither=Image.Dither.NONE) for i in images[begin:end]]
+    done[0].save(path, save_all=True, append_images=done[1:], duration=1000//rate, loop=0, optimize=False, disposal=1)
     return path
 
 
@@ -377,10 +383,10 @@ def main():
         return
     if sys.argv[1:] == ["gif"]:
         with Pool(4) as pool:
-            short(pool)
+            moving(pool)
         return
     with Pool(max(2, min(6, (os.cpu_count() or 4)//2))) as pool:
-        for path in (family(), film(pool), short(pool)):
+        for path in (family(), film(pool), moving(pool)):
             print(f"{path.relative_to(ROOT)}: {path.stat().st_size/1e6:.1f} MB")
 
 
