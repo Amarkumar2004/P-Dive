@@ -106,16 +106,25 @@ def test_every_pet_has_a_picture_for_every_state(kind):
     for state, (count, _) in pets.MOVES.items():
         image = pets.picture(kind, state, count - 1, 90, 2)
         assert image.size == (90, 90) and image.getpixel((0, 89))[3] == 0 and image.getpixel((45, 60))[3] == 255
+        assert state == "held" or max(image.getpixel((x, 0))[3] for x in range(90)) < 200, "nothing is cut off at the top"
+
+
+@pytest.mark.parametrize("kind", pets.PETS)
+def test_no_two_designs_look_the_same(kind):
+    looks = {pets.picture(kind, "idle", 8, 60, 0, coat, wear).tobytes() for coat in range(len(pets.COATS[kind])) for wear in pets.WEARS}
+    assert len(pets.COATS[kind]) == 5 and len(looks) == 5*len(pets.WEARS)
 
 
 def test_names_and_the_saved_pet(tmp_path):
     path = tmp_path/"storage"/"pet.json"
     assert adopt.load(path) is None
-    home = adopt.Home("fox", "चेरी", True, False, 12)
+    home = adopt.Home("fox", "चेरी", True, False, 12, 3, "crown")
     assert adopt.save(home, path) and adopt.load(path) == home
-    for broken in ("", "[]", '{"kind": "dragon"}', '{"kind": "fox", "x": "1"}', '{"legs": 4}'):
+    for broken in ("", "[]", '{"kind": "dragon"}', '{"kind": "fox", "x": "1"}', '{"legs": 4}', '{"coat": 5}', '{"coat": -1}', '{"wear": "boots"}'):
         path.write_text(broken, encoding="utf-8")
         assert adopt.load(path) is None
+    path.write_text('{"kind": "fox", "name": "Rusty", "on": true, "wake": true, "x": 9}', encoding="utf-8")
+    assert adopt.load(path) == adopt.Home("fox", "Rusty", x=9), "a pet from before the colours keeps its look"
     assert adopt.tidy("  Mr   Fox ") == "Mr Fox" and adopt.tidy(" ") == "Cherry" and len(adopt.tidy("x"*90)) == 20
     for text, rest in (("Hey Cherry, open Notepad", "open Notepad"), ("cherry YouTube kholo", "YouTube kholo"), ("Hey Cherry!", ""),
                        ("buy cherry pie", "buy cherry pie"), ("Cherrypick this", "Cherrypick this")):
@@ -295,7 +304,11 @@ def test_the_first_page_chooses_names_and_teaches(made, monkeypatch):
     assert app.home is None and app.pet is None
     app.adopt(then=lambda: then.append(True))
     page = app.adopting
+    page.pick("fox")
+    page.paint(1)
     page.pick("panda")
+    page.paint(4)
+    page.put_on("glasses")
     page.name.entry.delete(0, "end")
     page.name.entry.insert(0, "Bholu")
     page.teach()
@@ -308,7 +321,8 @@ def test_the_first_page_chooses_names_and_teaches(made, monkeypatch):
         lessons[1].hooks["said"](n)
     lessons[1].hooks["learned"](sayings())
     until(app.root, lambda: then)
-    assert app.home == adopt.load(app._pet_path) == adopt.Home("panda", "Bholu") and app.pet.shown and app.pet.kind == "panda"
+    assert app.home == adopt.load(app._pet_path) == adopt.Home("panda", "Bholu", coat=4, wear="glasses") and app.pet.shown
+    assert (app.pet.kind, app.pet.coat, app.pet.wear) == ("panda", 4, "glasses")
     assert app._wake is app.ears[-1] and app.adopting is None and "Bholu" in app.pill.text["text"]
     app.adopt()                                         # a new name must be taught again
     app.adopting.name.entry.insert("end", "2")

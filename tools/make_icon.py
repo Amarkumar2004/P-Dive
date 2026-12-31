@@ -5,10 +5,14 @@ usage: .venv/Scripts/python.exe tools/make_icon.py
 """
 import os
 from pathlib import Path
+import sys
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from desktop.pets import picture  # noqa: E402
+
 N = 2048
 CURSOR = ((0, 0), (0, 98), (24, 76), (42, 112), (60, 103), (42, 68), (74, 68))
 
@@ -80,6 +84,9 @@ def cover(mark):
         shade.paste(mask, (x, y+24))
         image.paste("black", (0, 0), shade.filter(ImageFilter.GaussianBlur(50)).point(lambda v: v*7//10))
         image.paste(shot, (x, y), mask)
+    for kind, x, coat, wear in (("puppy", 1020, 0, "none"), ("fox", 1420, 4, "phones"), ("panda", 1800, 0, "glasses")):
+        pet = picture(kind, "idle", 8, 420, 0, coat, wear)
+        image.paste(pet, (x, 850), pet)
     return image.resize((w//2, h//2), Image.Resampling.LANCZOS)
 
 

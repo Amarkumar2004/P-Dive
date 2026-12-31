@@ -10,6 +10,10 @@ Windows 10 or 11, 64-bit. Install it, paste your own API key, and start.
 
 You bring your own API key. There is no P-Dive account and no P-Dive server.
 
+[![Cherry the puppy hears an order, opens Notepad and writes a shopping list](docs/images/demo.gif)](docs/images/demo.mp4)
+
+**[Watch the 60 second film](docs/images/demo.mp4)** (no sound). It is an animation. The real speed depends on your AI service.
+
 > Early version. It can make mistakes. Watch it while it works, and keep private things closed.
 
 ![P-Dive: start page, a question before a risky step, and the settings](docs/images/p-dive.png)
@@ -76,7 +80,9 @@ Paste a key and press **Save**. P-Dive recognizes most keys by their form, asks 
 
 ### Your pet
 
-A puppy, kitten, bunny, fox, panda or penguin sits above the taskbar. Give it a name and say "Hey Cherry", or whatever it is called, five times. From then on it wakes up when you call it.
+A puppy, kitten, bunny, fox, panda or penguin sits above the taskbar. Each comes in five colours and can wear glasses, a cap, headphones, a bow, a crown or a flower. Give it a name and say "Hey Cherry", or whatever it is called, five times. From then on it wakes up when you call it.
+
+![The six pets in their five colours](docs/images/pets.png)
 
 | The pet | Means |
 | --- | --- |
@@ -178,6 +184,7 @@ P-Dive/
 | How the key is stored | `core/keystore.py` |
 | The setup file | `tools/build_setup.py`, `tools/Setup.cs` |
 | The icon and the cover picture | `tools/make_icon.py` |
+| The film and the animation | `tools/make_demo.py` |
 
 Written in Python 3.11, with small Windows helpers in C#.
 

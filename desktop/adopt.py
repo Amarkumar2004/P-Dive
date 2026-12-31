@@ -7,7 +7,7 @@ import tkinter as tk
 
 from PIL import ImageTk
 
-from desktop.pets import MOVES, PETS, picture
+from desktop.pets import COATS, MOVES, PETS, WEARS, dressed, picture
 from desktop.ui import BG, FONT, INK, LINE, MUTED, PANEL, SOFT, STRONG, Chip, Field, px, rounded
 
 NAME, SAYINGS = "Cherry", 5
@@ -23,6 +23,8 @@ class Home:
     on: bool = True                     # does it sit on the taskbar
     wake: bool = True                   # does it listen for its name
     x: int | None = None
+    coat: int = 0                       # which of its colours
+    wear: str = "none"                  # what it has on
 
 
 def load(path):
@@ -30,6 +32,7 @@ def load(path):
     try:
         home = Home(**json.loads(path.read_text(encoding="utf-8")))
         good = home.kind in PETS and home.name == tidy(home.name) and (home.x is None or type(home.x) is int)
+        good = good and type(home.coat) is int and 0 <= home.coat < len(COATS[home.kind]) and home.wear in WEARS
         return home if good else None
     except (OSError, ValueError, TypeError, AttributeError):
         return None
@@ -57,10 +60,11 @@ def without_name(text, name):
 class Adopt:
     """The page for it. lesson(hooks) opens the microphone and returns something with start() and close().
 
-    done(kind, name, sayings): sayings is None if the voice was left as it was. later(): closed without a choice."""
+    done(home, sayings): home holds the choice, and sayings is None if the voice was left as it was. later(): closed without a choice."""
     def __init__(self, root, home, *, lesson, done, later, taught=False):
         self._lesson_of, self._done, self._later, self._taught, self._old = lesson, done, later, taught, home.name if home else ""
         self.kind, self._events, self._lesson, self._n, self._faces = home.kind if home else "puppy", queue.Queue(), None, 0, {}
+        self._coats, self.wear = {home.kind: home.coat} if home else {}, home.wear if home else "none"
         self._cheer, self._mine, self._level = 0, None, 0.0
         self.window = page = tk.Toplevel(root, bg=BG, padx=px(root, 24), pady=px(root, 18))
         page.title("P-Dive: Your pet")
@@ -84,6 +88,18 @@ class Adopt:
             card.grid(row=at//3, column=at % 3, padx=px(root, 5), pady=px(root, 5))
             card.bind("<Button-1>", lambda _, k=kind: self.pick(k))
             self._cards[kind] = card, back, face
+        self._colors = tk.Canvas(self._choose, width=px(root, 220), height=px(root, 38), bg=BG, highlightthickness=0, cursor="hand2")
+        self._colors.pack(pady=(px(root, 6), px(root, 4)))
+        self._colors.bind("<Button-1>", lambda e: self.paint(e.x*len(COATS[self.kind])//px(root, 220)))
+        line = tk.Frame(self._choose, bg=BG)
+        line.pack()
+        self._tile = {on: rounded(page, px(root, 54), px(root, 54), px(root, 13), PANEL, STRONG if on else LINE) for on in (False, True)}
+        self._things = {}
+        for wear in WEARS:
+            tile = tk.Canvas(line, width=px(root, 54), height=px(root, 54), bg=BG, highlightthickness=0, cursor="hand2")
+            self._things[wear] = tile, tile.create_image(0, 0, anchor="nw"), tile.create_image(px(root, 27), px(root, 28))
+            tile.pack(side="left", padx=px(root, 2))
+            tile.bind("<Button-1>", lambda _, w=wear: self.put_on(w))
         self.name = Field(self._choose, "Its name, such as Cherry", 12)
         self.name.pack(fill="x", padx=px(root, 5), pady=px(root, 12))
         self.name.entry.insert(0, home.name if home else NAME)
@@ -125,6 +141,30 @@ class Adopt:
         self.kind = kind
         for name, (card, back, _) in self._cards.items():
             card.itemconfigure(back, image=self._card[name == kind])
+        self._dress()
+
+    def paint(self, coat):
+        self._coats[self.kind] = min(max(coat, 0), len(COATS[self.kind]) - 1)
+        self._dress()
+
+    def put_on(self, wear):
+        self.wear = wear
+        self._dress()
+
+    def _dress(self):
+        """Show the colours of the chosen pet, and the pet in each of the things it can wear."""
+        mine, all_of, p = self._coats.get(self.kind, 0), COATS[self.kind], lambda n: px(self.window, n)
+        self._colors.delete("all")
+        for n in range(len(all_of)):
+            look, x, y = dressed(self.kind, n), p(22) + n*p(44), p(19)
+            if n == mine:
+                self._colors.create_oval(x-p(16), y-p(16), x+p(16), y+p(16), outline=STRONG, width=2)
+            self._colors.create_oval(x-p(12), y-p(12), x+p(12), y+p(12), fill=look.fur, outline=LINE)
+            self._colors.create_arc(x-p(12), y-p(12), x+p(12), y+p(12), start=225, extent=180, fill=look.ear if look.ear != look.fur else look.light, outline=LINE)
+        for wear, (tile, back, face) in self._things.items():
+            tile.image = ImageTk.PhotoImage(picture(self.kind, "idle", 8, p(50), 0, mine, wear), master=self.window)
+            tile.itemconfigure(back, image=self._tile[wear == self.wear])
+            tile.itemconfigure(face, image=tile.image)
 
     def called(self):
         return tidy(self.name.entry.get())
@@ -197,11 +237,11 @@ class Adopt:
 
     def _face(self, kind, state, side, level=0):
         n = self._n % MOVES[state][0]
-        key = kind, state, n, side, level
+        key = kind, state, n, side, level, self._coats.get(kind, 0), self.wear if kind == self.kind else "none"
         if key not in self._faces:
             if len(self._faces) > 160:
                 self._faces.clear()
-            self._faces[key] = ImageTk.PhotoImage(picture(kind, state, n, side, level), master=self.window)
+            self._faces[key] = ImageTk.PhotoImage(picture(*key), master=self.window)
         return self._faces[key]
 
     def _animate(self):
@@ -222,9 +262,9 @@ class Adopt:
 
     def _finish(self, sayings):
         if self.window.winfo_exists():
-            kind, name = self.kind, self.called()
+            home = Home(self.kind, self.called(), coat=self._coats.get(self.kind, 0), wear=self.wear)
             self._destroy()
-            self._done(kind, name, sayings)
+            self._done(home, sayings)
 
     def close(self):
         self._destroy()

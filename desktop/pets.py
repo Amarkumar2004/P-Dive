@@ -3,14 +3,14 @@
 What a pet does always tells the truth: it sleeps when the microphone is off, and pricks up its ears only while P-Dive listens."""
 import ctypes
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import math
 import tkinter as tk
 
 from PIL import Image, ImageDraw
 
-from desktop.ui import paint, px
+from desktop.ui import mix, paint, px
 from engines.overlay import style
 
 DARK, WHITE, ROSE = "#2b2326", "#ffffff", "#f59bb0"
@@ -26,16 +26,63 @@ class Look:
     collar: str
     ears: str                       # flop, point, long, round or none
     tail: str                       # curl, thin, puff, bush, dot or none
+    mark: str = ""                  # the patch or the stripes
 
 
 PETS = {
-    "puppy": Look("Puppy", "#e2a869", "#fff3e0", "#a86a3a", "#a86a3a", "#e5484d", "flop", "curl"),
-    "kitten": Look("Kitten", "#a9acbd", "#f5f5fa", "#a9acbd", "#f7b7c5", "#6a5ae0", "point", "thin"),
+    "puppy": Look("Puppy", "#e2a869", "#fff3e0", "#a86a3a", "#a86a3a", "#e5484d", "flop", "curl", "#c88a4c"),
+    "kitten": Look("Kitten", "#a9acbd", "#f5f5fa", "#a9acbd", "#f7b7c5", "#6a5ae0", "point", "thin", "#8084a0"),
     "bunny": Look("Bunny", "#f7efec", "#ffffff", "#f7efec", "#f9bccb", "#3fa7d6", "long", "puff"),
     "fox": Look("Fox", "#ee8140", "#fff6ec", "#ee8140", "#5b3328", "#2f9e6e", "point", "bush"),
     "panda": Look("Panda", "#fbfbfb", "#ffffff", "#34323a", "#34323a", "#46a758", "round", "dot"),
     "penguin": Look("Penguin", "#3c4a6b", "#ffffff", "#3c4a6b", "#3c4a6b", "#f2a33a", "none", "none"),
 }
+# The colours of each pet: name, fur, belly, ear, inside of the ear, collar, mark. The first is the one above.
+COATS = {
+    "puppy": (("Caramel",), ("Chocolate", "#8d5b3e", "#f6e0c8", "#5c3a28", "#5c3a28", "#f2a33a", "#704630"),
+              ("Snow", "#f7f1e8", "#ffffff", "#c98d55", "#c98d55", "#3fa7d6", "#e6bf94"),
+              ("Night", "#4c4956", "#efe8e0", "#2f2d38", "#2f2d38", "#e5484d", "#c58a5a"),
+              ("Sky", "#8dbbea", "#f2f8ff", "#5a8bc4", "#5a8bc4", "#f6c945", "#70a3d8")),
+    "kitten": (("Silver",), ("Ginger", "#f0a154", "#fff2e2", "#f0a154", "#f9b9bd", "#2f9e6e", "#cf7a2f"),
+               ("Midnight", "#3d3b4a", "#d9d7e4", "#3d3b4a", "#e79bb0", "#f2a33a", "#5b5870"),
+               ("Cream", "#f8ead4", "#ffffff", "#e0bd92", "#f7b7c5", "#e5484d", "#dcb88c"),
+               ("Lavender", "#bda4e6", "#f6f0ff", "#bda4e6", "#f9c1dc", "#3fa7d6", "#9a7dcd")),
+    "bunny": (("White",), ("Cocoa", "#a97c5f", "#f5e6d8", "#a97c5f", "#eeb6a6", "#f6c945"),
+              ("Grey", "#9ea3b0", "#eff1f5", "#9ea3b0", "#f5b8c6", "#e5484d"),
+              ("Rose", "#f7b9cb", "#fff3f7", "#f7b9cb", "#ef8fae", "#6a5ae0"),
+              ("Mint", "#a6dcc3", "#f1fbf6", "#a6dcc3", "#f9bccb", "#ee8140")),
+    "fox": (("Orange",), ("Arctic", "#eef2f7", "#ffffff", "#eef2f7", "#8b9bb4", "#e5484d"),
+            ("Silver", "#6b7180", "#eceef3", "#6b7180", "#32353f", "#f6c945"),
+            ("Ruby", "#c9484c", "#fff0ec", "#c9484c", "#4a1f26", "#f2a33a"),
+            ("Violet", "#8b6fd0", "#f5f0ff", "#8b6fd0", "#3b2a63", "#46a758")),
+    "panda": (("Classic",), ("Red", "#d9774b", "#fff1e4", "#6b3426", "#6b3426", "#3fa7d6"),
+              ("Honey", "#fdf0d2", "#fffaf0", "#7b5233", "#7b5233", "#e5484d"),
+              ("Blue", "#eaf3ff", "#ffffff", "#3f5f96", "#3f5f96", "#f6c945"),
+              ("Candy", "#fff0f5", "#ffffff", "#b8557e", "#b8557e", "#6a5ae0")),
+    "penguin": (("Navy",), ("Black", "#2e2f36", "#ffffff", "#2e2f36", "#2e2f36", "#e5484d"),
+                ("Ice", "#7fb7dc", "#ffffff", "#7fb7dc", "#7fb7dc", "#6a5ae0"),
+                ("Forest", "#3c7a64", "#fbfff8", "#3c7a64", "#3c7a64", "#f6c945"),
+                ("Plum", "#7a4a86", "#fff8ff", "#7a4a86", "#7a4a86", "#46a758")),
+}
+WEARS = {"none": "Nothing", "glasses": "Glasses", "cap": "Cap", "phones": "Headphones", "bow": "Bow", "crown": "Crown", "flower": "Flower"}
+
+
+def dressed(kind, coat=0):
+    """The look of a pet in one of its colours."""
+    _, *colors = COATS[kind][coat]
+    return replace(PETS[kind], **dict(zip(("fur", "light", "ear", "inner", "collar", "mark"), colors)))
+
+
+def _bright(color):
+    r, g, b = (int(color[i:i+2], 16) for i in (1, 3, 5))
+    return (r*299 + g*587 + b*114)/1000
+
+
+def _rim(look):
+    """A thin line around light fur, or it is lost on a white page."""
+    return mix(look.fur, "#6a5660", .16) if _bright(look.fur) > 222 else None
+
+
 # state -> (how many different pictures, ms for each)
 MOVES = {"idle": (32, 110), "listen": (16, 80), "think": (18, 110), "work": (8, 90), "ask": (18, 100), "wait": (16, 140),
          "happy": (12, 60), "sleep": (24, 170), "held": (8, 80)}
@@ -91,7 +138,7 @@ def _tail(pen, look, wag):
         pen.oval(x+16+wag*3, y-14, 15, 30, look.fur, 28+wag*8)
         pen.oval(x+27+wag*6, y-34, 8, 12, look.light, 28+wag*8)
     elif look.tail == "puff":
-        pen.oval(x+3, y+4+wag, 11, 11, look.light, edge="#e4d6d2")
+        pen.oval(x+3, y+4+wag, 11, 11, look.light, edge=mix(look.light, "#6a5660", .16))
     elif look.tail == "dot":
         pen.oval(x+1, y+5, 9, 9, look.ear)
 
@@ -108,18 +155,52 @@ def _ears(pen, look, up, sway):
             pen.shape([(at(24), 54), (tip[0] - side*3, tip[1]+11), (at(46), 74)], look.inner)
         elif look.ears == "long":
             lean, high = side*(9 - up*5 + (28 if up < 0 else 0)), 36 - up*3 + (10 if up < 0 else 0)
-            pen.oval(at(22 + (12 if up < 0 else 0)), high + sway*side, 12, 30, look.ear, lean, "#e4d6d2")
+            pen.oval(at(22 + (12 if up < 0 else 0)), high + sway*side, 12, 30, look.ear, lean)
             pen.oval(at(22 + (12 if up < 0 else 0)), high + 3 + sway*side, 6, 21, look.inner, lean)
         elif look.ears == "round":
             pen.oval(at(40), 52 - up*5 + sway*side, 17, 17, look.ear)
 
 
-def _eyes(pen, kind, eyes, gaze):
+def _wear(pen, wear):
+    if wear == "glasses":
+        for s in (-1, 1):
+            pen.arc(100 + s*21, 91, 16, 15, 0, 360, "#2b2b33", 3.6)
+            pen.line([(100 + s*37, 88), (100 + s*50, 84)], "#2b2b33", 3.6)
+        pen.arc(100, 92, 6, 5, 200, 340, "#2b2b33", 3.6)
+    elif wear == "cap":
+        pen.arc(100, 60, 33, 27, 180, 360, "#3b6fd8", 6)
+        pen.shape([(100 + 35*math.cos(math.radians(a)), 61 + 29*math.sin(math.radians(a))) for a in range(180, 361, 10)], "#3b6fd8")
+        pen.oval(118, 61, 36, 6.5, "#2a53a8", 5)
+        pen.oval(100, 33, 4.5, 3.5, "#f6c945")
+    elif wear == "phones":
+        pen.arc(100, 84, 58, 50, 188, 352, "#2f3140", 7)
+        for s in (-1, 1):
+            pen.oval(100 + s*56, 90, 11, 17, "#2f3140")
+            pen.oval(100 + s*58, 90, 6, 11, "#ff5d8f")
+    elif wear == "bow":
+        for s in (-1, 1):
+            pen.shape([(128, 50), (128 + s*21, 37), (128 + s*21, 63)], "#ef4f7f")
+            pen.oval(128 + s*19, 50, 6, 13, "#ef4f7f")
+        pen.oval(128, 50, 6.5, 7.5, "#c93263")
+    elif wear == "crown":
+        pen.shape([(74, 54), (70, 26), (86, 39), (100, 19), (114, 39), (130, 26), (126, 54)], "#f6c437")
+        pen.box(74, 48, 52, 8, 3, "#e0a41c")
+        for x, y, color in ((70, 26, "#e5484d"), (100, 19, "#3fa7d6"), (130, 26, "#46a758"), (100, 45, "#e5484d")):
+            pen.oval(x, y, 4, 4, color)
+    elif wear == "flower":
+        for n in range(6):
+            a = n*math.pi/3
+            pen.oval(68 + 9.5*math.cos(a), 52 + 9.5*math.sin(a), 7, 7, "#ffffff", edge="#e7b9cc")
+        pen.oval(68, 52, 6.5, 6.5, "#f6b93b")
+
+
+def _eyes(pen, kind, look, eyes, gaze):
+    dark = kind != "penguin" and _bright(look.fur) < 125        # dark eyes would be lost in dark fur
     for side in (-1, 1):
         x, y = 100 + side*20, 90
         if kind == "panda":
-            pen.oval(x + side*2, y+2, 13, 16, "#34323a", side*28)
-        ink = WHITE if kind == "panda" else DARK
+            pen.oval(x + side*2, y+2, 13, 16, look.ear, side*28)
+        ink = WHITE if kind == "panda" or dark else DARK
         if eyes == "shut":
             pen.arc(x, y-1, 7, 5, 20, 160, ink, 3)
         elif eyes == "glad":
@@ -130,16 +211,18 @@ def _eyes(pen, kind, eyes, gaze):
                 pen.oval(x, y, 8*wide, 9*wide, WHITE)
                 pen.oval(x + gaze[0], y + gaze[1], 6*wide, 7*wide, DARK)
             else:
+                if dark:
+                    pen.oval(x, y, 10.5*wide, 12.5*wide, WHITE)
                 pen.oval(x, y, 8*wide, 10*wide, DARK)
             pen.oval(x + gaze[0] - 2.4, y + gaze[1] - 3.6, 2.9, 3.2, WHITE)
             pen.oval(x + gaze[0] + 2.6, y + gaze[1] + 3, 1.4, 1.5, WHITE)
 
 
-def _head(side, kind, look, up, sway, eyes, gaze, mouth):
+def _head(side, kind, look, up, sway, eyes, gaze, mouth, wear):
     pen = _Pen(side)
     if look.ears != "flop":
         _ears(pen, look, up, sway)
-    rim = "#e4d6d2" if kind == "bunny" else "#dcdce2" if kind == "panda" else None
+    rim = _rim(look)
     pen.oval(100, 88, 54, 45, look.fur, edge=rim)
     if kind == "fox":
         for s in (-1, 1):
@@ -150,20 +233,21 @@ def _head(side, kind, look, up, sway, eyes, gaze, mouth):
             pen.oval(100 + s*19, 93, 24, 28, look.light)
     elif kind == "kitten":
         for dx in (-12, 0, 12):
-            pen.line([(100+dx, 47 + abs(dx)/6), (100+dx*.8, 57)], "#8084a0", 4)
+            pen.line([(100+dx, 47 + abs(dx)/6), (100+dx*.8, 57)], look.mark, 4)
     elif kind == "puppy":
-        pen.oval(121, 85, 17, 20, "#c88a4c", 14)
+        pen.oval(121, 85, 17, 20, look.mark, 14)
     if kind in {"puppy", "kitten", "bunny"}:
         pen.oval(100, 109, 21, 15, look.light)
     if look.ears == "flop":
         _ears(pen, look, up, sway)
     for s in (-1, 1):
         pen.oval(100 + s*36, 106, 7, 4.5, "#f7a8b5")
-    _eyes(pen, kind, eyes, gaze)
+    _eyes(pen, kind, look, eyes, gaze)
     if kind == "penguin":
         gap = 5*mouth
         pen.shape([(89, 102), (111, 102), (100, 112 + gap)], "#e08a1e")
         pen.shape([(88, 101), (112, 101), (100, 109 - gap/3)], "#f7ab3c")
+        _wear(pen, wear)
         return pen.image
     if mouth > .2:
         pen.oval(100, 113 + 3*mouth, 7, 3 + 6*mouth, "#8c3b47")
@@ -176,6 +260,7 @@ def _head(side, kind, look, up, sway, eyes, gaze, mouth):
         for s in (-1, 1):
             for dy in (-3, 3):
                 pen.line([(100 + s*30, 109 + dy/2), (100 + s*50, 107 + dy*2)], "#8c8c98", 1.3)
+    _wear(pen, wear)
     return pen.image
 
 
@@ -219,9 +304,9 @@ def _extra(pen, state, n, of, level):
 
 
 @lru_cache(260)
-def picture(kind, state, n, side, level=0):
+def picture(kind, state, n, side, level=0, coat=0, wear="none"):
     """One picture of a pet as RGBA, side by side pixels."""
-    look, (of, _) = PETS[kind], MOVES[state]
+    look, (of, _) = dressed(kind, coat), MOVES[state]
     big = min(side*2, 640)
     wave = math.sin(2*math.pi*n/of)
     up = {"listen": 1, "ask": .6, "happy": .5, "sleep": -1, "held": -.6}.get(state, 0)
@@ -230,7 +315,7 @@ def picture(kind, state, n, side, level=0):
     gaze = {"think": (2.5, -3), "work": (0, 3), "ask": (0, -2)}.get(state, (2*wave, 0) if state == "idle" else (0, 0))
     mouth = {"happy": 1, "listen": .3 + .15*level, "held": .7}.get(state, 0)
     tilt = {"listen": 5*wave, "ask": 9, "think": -5, "idle": 1.6*wave}.get(state, 0)
-    lift = -abs(wave)*13 if state == "happy" else 0
+    lift = -abs(wave)*(4 if look.ears == "long" else 13) if state == "happy" else 0
     drop = 30 + wave*1.5 if state == "sleep" else wave*1.2 + (3 if state == "work" else 0)
     wag = {"idle": wave, "listen": wave*1.6, "happy": math.sin(4*math.pi*n/of)*2, "work": wave*.6}.get(state, 0)
     pen, foot = _Pen(big), "#f2a33a" if kind == "penguin" else look.ear if kind == "panda" else look.light if kind == "fox" else look.fur
@@ -238,7 +323,7 @@ def picture(kind, state, n, side, level=0):
     if state != "held":
         pen.oval(100, 192, 46 + lift*.8, 5, (30, 25, 35, 46))
     _tail(pen, look, wag)
-    rim = "#e4d6d2" if kind == "bunny" else "#dcdce2" if kind == "panda" else None
+    rim = _rim(look)
     low = state == "sleep"
     pen.oval(100, (162 if low else 150) + lift, 48 if low else 36, 28 if low else 38, look.fur, edge=rim)
     pen.oval(100, (166 if low else 156) + lift, 32 if low else 23, 20 if low else 28, look.light)
@@ -248,7 +333,7 @@ def picture(kind, state, n, side, level=0):
     if not low:
         pen.box(73, 129 + lift, 54, 12, 5, look.collar)
         pen.oval(100, 144 + lift, 6, 6, "#f6c945")
-    arm = look.ear if dark_arms or kind == "penguin" else "#5b3328" if kind == "fox" else look.fur
+    arm = look.ear if dark_arms or kind == "penguin" else look.inner if kind == "fox" else look.fur
     if state == "work":
         pen.box(62, 146, 76, 40, 5, "#3b3d47")
         pen.box(66, 150, 68, 32, 3, "#565966")
@@ -260,7 +345,7 @@ def picture(kind, state, n, side, level=0):
         raised = {"happy": 26, "held": 20}.get(state, 0)
         for s in (-1, 1):
             pen.oval(100 + s*(38 if raised else 33), 158 - raised + lift, 8, 16, arm, s*(-130 if raised else -14))
-    head = _head(big, kind, look, up, sway, eyes, gaze, mouth)
+    head = _head(big, kind, look, up, sway, eyes, gaze, mouth, wear)
     if tilt:
         head = head.rotate(-tilt, Image.Resampling.BICUBIC, center=(big/2, big*.6))
     moved = Image.new("RGBA", head.size)
@@ -286,9 +371,10 @@ class Pet:
     """The pet on the taskbar. on_click(), on_double(), on_menu(x, y), on_moved(x)."""
     SIDE = 132                              # pixels at 100% scale
 
-    def __init__(self, root, kind, *, on_click, on_double, on_menu, on_moved, at=None):
+    def __init__(self, root, kind, *, on_click, on_double, on_menu, on_moved, at=None, coat=0, wear="none"):
         self._click, self._double, self._menu, self._moved = on_click, on_double, on_menu, on_moved
         self.kind, self.state, self.shown, self.side = kind, "sleep", False, px(root, self.SIDE)
+        self.coat, self.wear = coat, wear
         self._level, self._n, self._beat, self._glad, self._from, self._wait, self._last = 0.0, 0, None, 0, None, None, None
         self.window = top = tk.Toplevel(root)
         top.withdraw()
@@ -333,8 +419,8 @@ class Pet:
         self._beat = self._wait = self._from = None
         self.window.withdraw()
 
-    def become(self, kind):
-        self.kind, self._last = kind, None
+    def become(self, kind, coat=0, wear="none"):
+        self.kind, self.coat, self.wear, self._last = kind, coat, wear, None
 
     def act(self, state):
         """A state of MOVES. While it works, clicks go through it to what lies below."""
@@ -376,7 +462,7 @@ class Pet:
         now = self.kind, state, self._n, level, self.x, self.y
         if now != self._last:
             self._last = now
-            paint(self.window, picture(self.kind, state, self._n % MOVES[state][0], self.side, level), self.x, self.y)
+            paint(self.window, picture(self.kind, state, self._n % MOVES[state][0], self.side, level, self.coat, self.wear), self.x, self.y)
 
     # Hands
 

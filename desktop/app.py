@@ -552,7 +552,7 @@ class App:
         if self.pet is None:
             self.pet = Pet(self.root, self.home.kind, on_click=self._pet_clicked, on_double=self.full, on_menu=self._pet_menu,
                            on_moved=self._pet_moved, at=self.home.x)
-        self.pet.become(self.home.kind)
+        self.pet.become(self.home.kind, self.home.coat, self.home.wear)
         if not self.home.on:
             self.pill.hide()
             self.pet.hide()
@@ -587,9 +587,9 @@ class App:
             from engines.voice.wake import Lesson
             return Lesson(StopSignal(), hooks, mic=self.controller.voice.mic)
 
-        def done(kind, name, sayings):
+        def done(home, sayings):
             from engines.voice import wake
-            renamed, file = self.home is None or name != self.home.name, self._pet_path.with_name("pet-voice.npz")
+            renamed, file = self.home is None or home.name != self.home.name, self._pet_path.with_name("pet-voice.npz")
             old = self.home or adopt.Home()
             try:
                 if sayings:
@@ -598,7 +598,8 @@ class App:
                     file.unlink(missing_ok=True)
             except OSError:
                 self.write("The voice could not be saved.", WARN)
-            self.home = adopt.Home(kind, name, True, bool(sayings) or old.wake and not renamed, old.x)
+            home.wake, home.x = bool(sayings) or old.wake and not renamed, old.x
+            self.home = home
             self._hushed = False
             self._keep_home()
             self._load_sayings()
